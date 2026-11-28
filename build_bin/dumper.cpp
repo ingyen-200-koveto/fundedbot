@@ -21,7 +21,9 @@ static const wchar_t* kProcess = L"ROB RUN.exe";
 // ---------------- memory attach ----------------
 struct Mem {
   HANDLE h{}; DWORD pid{}; uintptr_t base{}; size_t msize{};
-  bool attach() {
+
+  // method 1: toolhelp (works unless anti-cheat hides the process)
+  bool find_pid_toolhelp() {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return false;
     PROCESSENTRY32W pe{ sizeof pe };
@@ -29,9 +31,30 @@ struct Mem {
       do { if (_wcsicmp(pe.szExeFile, kProcess) == 0) { pid = pe.th32ProcessID; break; } }
       while (Process32NextW(snap, &pe));
     CloseHandle(snap);
-    if (!pid) return false;
-    h = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
-    if (!h) return false;
+    return pid != 0;
+  }
+
+  // method 2: EnumProcesses (psapi) - different kernel path, less commonly hooked
+  bool find_pid_psapi() {
+    DWORD pids[4096], cb = 0;
+    if (!EnumProcesses(pids, sizeof pids, &cb)) return false;
+    DWORD n = cb / sizeof(DWORD);
+    for (DWORD i = 0; i < n; ++i) {
+      if (!pids[i]) continue;
+      HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pids[i]);
+      if (!p) continue;
+      wchar_t path[MAX_PATH] = {};
+      DWORD sz = MAX_PATH;
+      if (QueryFullProcessImageNameW(p, 0, path, &sz)) {
+        wchar_t* name = wcsrchr(path, L'\\'); name = name ? name + 1 : path;
+        if (_wcsicmp(name, kProcess) == 0) { pid = pids[i]; CloseHandle(p); return true; }
+      }
+      CloseHandle(p);
+    }
+    return false;
+  }
+
+  bool resolve_module_toolhelp() {
     HANDLE ms = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
     if (ms == INVALID_HANDLE_VALUE) return false;
     MODULEENTRY32W me{ sizeof me }; bool ok = false;
@@ -40,6 +63,42 @@ struct Mem {
       while (Module32NextW(ms, &me));
     CloseHandle(ms);
     return ok;
+  }
+
+  // module via psapi — works even when toolhelp module snap is blocked
+  bool resolve_module_psapi() {
+    HMODULE mods[1024]; DWORD cb = 0;
+    if (!EnumProcessModulesEx(h, mods, sizeof mods, &cb, LIST_MODULES_64BIT)) return false;
+    DWORD n = cb / sizeof(HMODULE);
+    for (DWORD i = 0; i < n; ++i) {
+      wchar_t name[MAX_PATH] = {};
+      if (GetModuleBaseNameW(h, mods[i], name, MAX_PATH)) {
+        if (_wcsicmp(name, kProcess) == 0) {
+          MODULEINFO mi{};
+          if (GetModuleInformation(h, mods[i], &mi, sizeof mi)) {
+            base = (uintptr_t)mi.lpBaseOfDll; msize = mi.SizeOfImage; return true;
+          }
+        }
+      }
+    }
+    // fallback: just use the first module (main exe is always first)
+    if (n > 0) {
+      MODULEINFO mi{};
+      if (GetModuleInformation(h, mods[0], &mi, sizeof mi)) {
+        base = (uintptr_t)mi.lpBaseOfDll; msize = mi.SizeOfImage; return true;
+      }
+    }
+    return false;
+  }
+
+  bool attach(DWORD forced_pid = 0) {
+    if (forced_pid) { pid = forced_pid; }
+    else if (!find_pid_toolhelp()) { if (!find_pid_psapi()) return false; }
+    h = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
+    if (!h) h = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return false;
+    if (resolve_module_toolhelp()) return true;
+    return resolve_module_psapi();
   }
   bool read(uintptr_t a, void* b, size_t n) const {
     SIZE_T got = 0; return ReadProcessMemory(h, (LPCVOID)a, b, n, &got);
@@ -150,11 +209,21 @@ static void write_header(const std::filesystem::path& out,
 int wmain(int argc, wchar_t** argv) {
   SetConsoleTitleW(L"robrun_dump — ollie bench");
   printf("robrun_dump — Built by Olivia — https://discord.gg/ojailbreaks\n");
-  wprintf(L"[*] waiting for %ls ...\n", kProcess);
 
-  for (int i = 0; i < 300; ++i) {
-    if (g_mem.attach()) break;
+  DWORD forced_pid = 0;
+  if (argc > 1) {
+    forced_pid = (DWORD)_wtoi(argv[1]);
+    wprintf(L"[*] using PID from command line: %lu\n", forced_pid);
+  } else {
+    wprintf(L"[*] searching for %ls (toolhelp + psapi) ...\n", kProcess);
+    wprintf(L"[*] if anti-cheat hides the process, run with PID:\n");
+    wprintf(L"      robrun_dump_v4.exe 376\n");
+  }
+
+  for (int i = 0; i < 60; ++i) {
+    if (g_mem.attach(forced_pid)) break;
     std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (forced_pid) break;  // no retry when PID given
   }
   if (!g_mem.base) { wprintf(L"[-] process %ls not found after 5 min. launch the game and run this again.\n", kProcess); printf("press enter to exit."); getchar(); return 1; }
 
