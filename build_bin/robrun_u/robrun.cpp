@@ -5,6 +5,8 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <psapi.h>
+#include <winhttp.h>
+#include <shlwapi.h>
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
@@ -15,6 +17,7 @@
 #include <chrono>
 #include <cstdint>
 #include <sstream>
+#include <mutex>
 
 #include "sc_client.h"
 #include "offsets.h"
@@ -147,6 +150,30 @@ static std::atomic<float> g_fps{0}, g_snap_ms{0};
 static DWORD   g_pid = 0;
 static UINT64  g_base = 0;
 static UINT64  g_battle_model = 0;
+
+// ============================================================
+// Auto-update
+// ============================================================
+static const int kVersion = 5;
+// Default pointer to version descriptor.
+// File format at this URL (plain text, mutable):
+//   <version_integer>
+//   <https-url-to-new-TripleSW.exe>
+// To change it later, drop a file next to the exe:
+//   triplesw.update   (plain text — single line, the version URL)
+static const wchar_t* kDefaultVersionURL =
+  L"https://gist.githubusercontent.com/ollie-bench/triplesw/raw/version.txt";
+
+static std::atomic<int>  g_remote_ver{-1};
+static std::atomic<bool> g_updating{false};
+static char g_update_status[160] = {};
+static std::mutex g_update_status_mtx;
+static void update_thread(); // fwd decl
+static void set_status(const char* s) {
+  std::lock_guard<std::mutex> g(g_update_status_mtx);
+  strncpy(g_update_status, s, sizeof g_update_status - 1);
+  g_update_status[sizeof g_update_status - 1] = 0;
+}
 
 // ============================================================
 // Math
@@ -1009,8 +1036,30 @@ static void page_config(HDC dc, int x, int y, int w, int h) {
   draw_text(dc, ix, iy, C_TEXT, buf, g_f_body); iy += 22;
   snprintf(buf, sizeof buf, "fps: %.0f  snap: %.1fms", g_fps.load(), g_snap_ms.load());
   draw_text(dc, ix, iy, C_TEXT, buf, g_f_body); iy += 28;
+
+  // Auto-Update block
+  iy = wdg_card_header(dc, ix, iy, "AUTO-UPDATE");
+  snprintf(buf, sizeof buf, "local v%d   remote v%d", kVersion, g_remote_ver.load());
+  draw_text(dc, ix, iy, C_TEXT, buf, g_f_body); iy += 22;
+  {
+    std::lock_guard<std::mutex> g(g_update_status_mtx);
+    if (g_update_status[0])
+      draw_text(dc, ix, iy, C_TEXT_DIM, g_update_status, g_f_sm);
+  }
+  iy += 22;
+  // "Check now" button
+  int bw2 = 140, bh2 = 26;
+  bool hover = point_in(g_mouse, ix, iy, bw2, bh2);
+  rr_fill(dc, ix, iy, bw2, bh2, 8, hover ? C_NEON_DARK : C_CARD_HI);
+  rr_stroke(dc, ix, iy, bw2, bh2, 8, C_NEON, 1);
+  draw_text(dc, ix + 14, iy + 5, C_NEON, "Check for Updates", g_f_sm);
+  if (click_in(ix, iy, bw2, bh2) && !g_updating.load()) {
+    std::thread(update_thread).detach();
+  }
+  iy += bh2 + 10;
+  draw_text(dc, ix, iy, C_TEXT_FAINT, "URL from triplesw.update", g_f_sm); iy += 16;
+  draw_text(dc, ix, iy, C_TEXT_FAINT, "(or default build URL)", g_f_sm); iy += 20;
   draw_text(dc, ix, iy, C_TEXT_DIM, "Loader: UpdateAgent.exe", g_f_sm); iy += 16;
-  draw_text(dc, ix, iy, C_TEXT_DIM, "Driver: NaCoreFilter (sharedmem)", g_f_sm); iy += 16;
   draw_text(dc, ix, iy, C_TEXT_DIM, "Built by Olivia", g_f_sm);
 }
 
@@ -1295,6 +1344,165 @@ static void poll_hotkeys() {
   }
   prev_menu = cur_menu; prev_exit = cur_exit; prev_freec = cur_freec;
 }
+// ============================================================
+// WinHTTP GET → byte vector
+// ============================================================
+static bool http_get_url(const wchar_t* url, std::vector<uint8_t>& data) {
+  URL_COMPONENTS uc{}; uc.dwStructSize = sizeof(uc);
+  wchar_t host[256] = {}, path[2048] = {};
+  uc.lpszHostName = host; uc.dwHostNameLength = 255;
+  uc.lpszUrlPath = path; uc.dwUrlPathLength = 2047;
+  if (!WinHttpCrackUrl(url, 0, 0, &uc)) return false;
+  bool secure = (uc.nScheme == INTERNET_SCHEME_HTTPS);
+  INTERNET_PORT port = uc.nPort ? uc.nPort : (secure ? 443 : 80);
+  HINTERNET sess = WinHttpOpen(L"TripleSW/5", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+  if (!sess) return false;
+  HINTERNET conn = WinHttpConnect(sess, host, port, 0);
+  if (!conn) { WinHttpCloseHandle(sess); return false; }
+  HINTERNET req = WinHttpOpenRequest(conn, L"GET", path, NULL,
+                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                     secure ? WINHTTP_FLAG_SECURE : 0);
+  if (!req) { WinHttpCloseHandle(conn); WinHttpCloseHandle(sess); return false; }
+  bool ok = false;
+  if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                         WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
+   && WinHttpReceiveResponse(req, NULL)) {
+    DWORD avail = 0;
+    while (WinHttpQueryDataAvailable(req, &avail) && avail > 0) {
+      std::vector<uint8_t> buf(avail);
+      DWORD read = 0;
+      if (!WinHttpReadData(req, buf.data(), avail, &read)) break;
+      data.insert(data.end(), buf.begin(), buf.begin() + read);
+      if (data.size() > 100 * 1024 * 1024) break;  // 100 MB safety
+    }
+    ok = !data.empty();
+  }
+  WinHttpCloseHandle(req);
+  WinHttpCloseHandle(conn);
+  WinHttpCloseHandle(sess);
+  return ok;
+}
+
+// ============================================================
+// Updater
+// ============================================================
+static std::wstring get_self_dir() {
+  wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH);
+  std::wstring s(p); size_t i = s.find_last_of(L'\\');
+  return i == std::wstring::npos ? L"." : s.substr(0, i);
+}
+static std::wstring get_self_path() {
+  wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH);
+  return std::wstring(p);
+}
+static std::wstring load_configured_url() {
+  std::wstring dir = get_self_dir();
+  std::wstring cfg = dir + L"\\triplesw.update";
+  HANDLE f = CreateFileW(cfg.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                         NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+  if (f == INVALID_HANDLE_VALUE) return kDefaultVersionURL;
+  char buf[2048] = {}; DWORD rd = 0;
+  ReadFile(f, buf, sizeof buf - 1, &rd, NULL);
+  CloseHandle(f);
+  // trim
+  while (rd > 0 && (buf[rd-1] == '\r' || buf[rd-1] == '\n' || buf[rd-1] == ' ' || buf[rd-1] == '\t')) buf[--rd] = 0;
+  if (rd < 8) return kDefaultVersionURL;
+  // utf8 → utf16 (ASCII subset is 1:1)
+  std::wstring w; w.reserve(rd);
+  for (DWORD i = 0; i < rd; ++i) w.push_back((wchar_t)(uint8_t)buf[i]);
+  return w;
+}
+
+static void update_thread() {
+  using namespace std::chrono_literals;
+  std::this_thread::sleep_for(2s);
+
+  // Cleanup any .old left from a previous swap
+  {
+    std::wstring self = get_self_path();
+    size_t dot = self.rfind(L'.');
+    std::wstring oldp = self.substr(0, dot) + L".old.exe";
+    DeleteFileW(oldp.c_str());
+  }
+
+  std::wstring version_url = load_configured_url();
+  set_status("checking for updates...");
+
+  std::vector<uint8_t> ver_data;
+  if (!http_get_url(version_url.c_str(), ver_data)) {
+    set_status("update check failed (no network / URL)");
+    return;
+  }
+  ver_data.push_back(0);
+  std::string s((char*)ver_data.data());
+  int remote = atoi(s.c_str());
+  g_remote_ver = remote;
+  if (remote <= kVersion) {
+    char buf[96]; snprintf(buf, sizeof buf, "up to date (v%d, remote v%d)", kVersion, remote);
+    set_status(buf);
+    return;
+  }
+  size_t nl = s.find('\n');
+  if (nl == std::string::npos) { set_status("update: VERSION.txt missing exe url"); return; }
+  std::string exe_url_a = s.substr(nl + 1);
+  while (!exe_url_a.empty() && (exe_url_a.back() == '\n' || exe_url_a.back() == '\r' || exe_url_a.back() == ' '))
+    exe_url_a.pop_back();
+  std::wstring exe_url;
+  for (char c : exe_url_a) exe_url.push_back((wchar_t)(uint8_t)c);
+
+  char statbuf[128]; snprintf(statbuf, sizeof statbuf, "downloading update v%d...", remote);
+  set_status(statbuf);
+  g_updating = true;
+
+  std::vector<uint8_t> exe_data;
+  if (!http_get_url(exe_url.c_str(), exe_data)) {
+    g_updating = false;
+    set_status("update download failed");
+    return;
+  }
+  if (exe_data.size() < 4096 || exe_data[0] != 'M' || exe_data[1] != 'Z') {
+    g_updating = false;
+    set_status("update file is not a valid exe — aborted");
+    return;
+  }
+
+  std::wstring self = get_self_path();
+  size_t dot = self.rfind(L'.');
+  std::wstring base = self.substr(0, dot);
+  std::wstring newp = base + L".new.exe";
+  std::wstring oldp = base + L".old.exe";
+
+  // write new
+  HANDLE wf = CreateFileW(newp.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+  if (wf == INVALID_HANDLE_VALUE) { g_updating = false; set_status("update: cannot write .new"); return; }
+  DWORD written = 0;
+  WriteFile(wf, exe_data.data(), (DWORD)exe_data.size(), &written, NULL);
+  CloseHandle(wf);
+  if (written != exe_data.size()) { DeleteFileW(newp.c_str()); g_updating = false; set_status("update: short write"); return; }
+
+  // rename self → .old (works while running on Windows), new → self
+  if (!MoveFileW(self.c_str(), oldp.c_str())) {
+    DeleteFileW(newp.c_str()); g_updating = false; set_status("update: rename self failed"); return;
+  }
+  if (!MoveFileW(newp.c_str(), self.c_str())) {
+    MoveFileW(oldp.c_str(), self.c_str()); // rollback
+    g_updating = false; set_status("update: rename new failed"); return;
+  }
+
+  // launch new exe and exit
+  STARTUPINFOW si{sizeof si}; PROCESS_INFORMATION pi{};
+  if (CreateProcessW(self.c_str(), NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    set_status("relaunching...");
+    g_run = false;
+    Sleep(300);
+    ExitProcess(0);
+  }
+  g_updating = false;
+  set_status("update staged, restart to apply");
+}
+
 static void attach_loop() {
   while (g_run.load()) {
     if (g_attached.load()) { std::this_thread::sleep_for(std::chrono::seconds(5)); continue; }
@@ -1310,6 +1518,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   if (!overlay_init()) return 1;
   std::thread att(attach_loop);
   std::thread wk(worker);
+  std::thread upd(update_thread);
+  upd.detach();
   auto next = std::chrono::steady_clock::now();
   MSG msg{};
   while (msg.message != WM_QUIT && g_run.load()) {
