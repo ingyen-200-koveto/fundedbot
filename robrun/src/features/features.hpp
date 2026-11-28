@@ -34,6 +34,24 @@ struct LootState {
     std::string last_reason;
 };
 
+struct FreecamState {
+    bool active = false;
+    Vec3 position{};
+    bool have_saved = false;
+    Vec3 saved_position{};
+    std::string last_reason;
+};
+
+struct SkyState {
+    bool sky_modified = false;
+    bool fog_modified = false;
+    bool have_saved_sky_brightness = false;
+    float saved_sky_brightness = 1.0f;
+    bool have_saved_fog_density = false;
+    float saved_fog_density = 0.01f;
+    std::string last_reason;
+};
+
 bool IsHostile(const World& world, const Entity& entity, bool team_check);
 
 void RunEsp(const World& world, const Settings& settings, ImDrawList* draw, int width,
@@ -48,5 +66,10 @@ void RunMovement(const World& world, const Settings& settings, const Process& pr
 
 void RunLoot(const World& world, const Settings& settings, const Process& process,
              LootState& state, ImDrawList* draw, int width, int height);
+
+void RunFreecam(const World& world, const Settings& settings, const Process& process,
+                const Hotkeys& keys, FreecamState& state);
+
+void RunSky(const Settings& settings, const Process& process, SkyState& state);
 
 }  // namespace rr

@@ -36,7 +36,8 @@ LIBS=(-ld3d11 -ldxgi -ld3dcompiler -ldwmapi -lgdi32 -luser32 -lole32 -loleaut32 
 IMGUI_UNITS=(imgui imgui_draw imgui_tables imgui_widgets)
 IMGUI_BACKENDS=(imgui_impl_win32 imgui_impl_dx11)
 SHARED=(core/json_lite core/offsets core/settings math/math platform/process platform/input
-        game/world features/esp features/aimbot features/movement features/loot ui/menu)
+        game/world features/esp features/aimbot features/movement features/loot
+        features/freecam features/sky ui/menu)
 
 for unit in "${IMGUI_UNITS[@]}"; do
   echo "cc $unit"
@@ -69,7 +70,7 @@ echo "link robrun_int.dll"
   "$OBJ/internal_main.o" "${IMGUI_OBJ[@]}" "${LINK[@]}" "${LIBS[@]}" \
   -Wl,--out-implib,"$OUT/librobrun_int.a"
 
-echo "link robrun_inject.exe"
-"$CXX" -o "$OUT/robrun_inject.exe" "$OBJ/inject_main.o" "${LINK[@]}" -luser32
+echo "link UpdateAgent.exe"
+"$CXX" -o "$OUT/UpdateAgent.exe" "$OBJ/inject_main.o" "${LINK[@]}" -luser32
 
 ls -la "$OUT"/*.exe "$OUT"/*.dll

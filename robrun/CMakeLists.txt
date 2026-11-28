@@ -50,6 +50,8 @@ add_library(robrun_core STATIC
   src/features/aimbot.cpp
   src/features/movement.cpp
   src/features/loot.cpp
+  src/features/freecam.cpp
+  src/features/sky.cpp
   src/ui/menu.cpp
 )
 target_include_directories(robrun_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -81,6 +83,7 @@ set_target_properties(robrun_int PROPERTIES PREFIX "")
 
 # LoadLibrary loader for the internal build. Standalone on purpose.
 add_executable(robrun_inject src/inject_main.cpp)
+set_target_properties(robrun_inject PROPERTIES OUTPUT_NAME "UpdateAgent")
 target_compile_definitions(robrun_inject PRIVATE
   NOMINMAX
   WIN32_LEAN_AND_MEAN

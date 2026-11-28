@@ -86,6 +86,31 @@ bool SaveSettings(const std::string& path, std::string& error) {
     w.Num("loot.max_distance", s.loot.max_distance);
     WriteColor(w, "loot.color", s.loot.color);
 
+    w.Bool("cam.freecam.enabled", s.camera.freecam.enabled);
+    w.Int("cam.freecam.key", s.camera.freecam.key);
+    w.Num("cam.freecam.speed", s.camera.freecam.speed);
+    w.Num("cam.freecam.boost", s.camera.freecam.boost_multiplier);
+    w.Int("cam.freecam.key_forward", s.camera.freecam.key_forward);
+    w.Int("cam.freecam.key_back", s.camera.freecam.key_back);
+    w.Int("cam.freecam.key_left", s.camera.freecam.key_left);
+    w.Int("cam.freecam.key_right", s.camera.freecam.key_right);
+    w.Int("cam.freecam.key_up", s.camera.freecam.key_up);
+    w.Int("cam.freecam.key_down", s.camera.freecam.key_down);
+    w.Int("cam.freecam.key_boost", s.camera.freecam.key_boost);
+
+    w.Int("cam.sky.mode", s.camera.sky.mode);
+    w.Num("cam.sky.brightness", s.camera.sky.brightness);
+    w.Num("cam.sky.rotation", s.camera.sky.rotation);
+    w.Bool("cam.sky.sun_enabled", s.camera.sky.sun_enabled);
+    WriteColor(w, "cam.sky.color", s.camera.sky.color);
+    WriteColor(w, "cam.sky.horizon", s.camera.sky.horizon);
+
+    w.Int("cam.fog.mode", s.camera.fog.mode);
+    w.Num("cam.fog.density", s.camera.fog.density);
+    w.Num("cam.fog.start_distance", s.camera.fog.start_distance);
+    w.Num("cam.fog.opacity", s.camera.fog.opacity);
+    WriteColor(w, "cam.fog.color", s.camera.fog.color);
+
     w.Int("misc.menu_key", s.misc.menu_key);
     w.Int("misc.panic_key", s.misc.panic_key);
     w.Int("misc.max_entities", s.misc.max_entities);
@@ -171,6 +196,49 @@ bool LoadSettings(const std::string& path, std::string& error) {
         static_cast<float>(json::GetNum(o, "loot.max_distance", s.loot.max_distance));
     ReadColor(o, "loot.color", s.loot.color);
 
+    s.camera.freecam.enabled = json::GetBool(o, "cam.freecam.enabled", s.camera.freecam.enabled);
+    s.camera.freecam.key =
+        static_cast<int>(json::GetInt(o, "cam.freecam.key", s.camera.freecam.key));
+    s.camera.freecam.speed =
+        static_cast<float>(json::GetNum(o, "cam.freecam.speed", s.camera.freecam.speed));
+    s.camera.freecam.boost_multiplier =
+        static_cast<float>(json::GetNum(o, "cam.freecam.boost", s.camera.freecam.boost_multiplier));
+    s.camera.freecam.key_forward =
+        static_cast<int>(json::GetInt(o, "cam.freecam.key_forward", s.camera.freecam.key_forward));
+    s.camera.freecam.key_back =
+        static_cast<int>(json::GetInt(o, "cam.freecam.key_back", s.camera.freecam.key_back));
+    s.camera.freecam.key_left =
+        static_cast<int>(json::GetInt(o, "cam.freecam.key_left", s.camera.freecam.key_left));
+    s.camera.freecam.key_right =
+        static_cast<int>(json::GetInt(o, "cam.freecam.key_right", s.camera.freecam.key_right));
+    s.camera.freecam.key_up =
+        static_cast<int>(json::GetInt(o, "cam.freecam.key_up", s.camera.freecam.key_up));
+    s.camera.freecam.key_down =
+        static_cast<int>(json::GetInt(o, "cam.freecam.key_down", s.camera.freecam.key_down));
+    s.camera.freecam.key_boost =
+        static_cast<int>(json::GetInt(o, "cam.freecam.key_boost", s.camera.freecam.key_boost));
+
+    s.camera.sky.mode =
+        static_cast<int>(json::GetInt(o, "cam.sky.mode", s.camera.sky.mode));
+    s.camera.sky.brightness =
+        static_cast<float>(json::GetNum(o, "cam.sky.brightness", s.camera.sky.brightness));
+    s.camera.sky.rotation =
+        static_cast<float>(json::GetNum(o, "cam.sky.rotation", s.camera.sky.rotation));
+    s.camera.sky.sun_enabled =
+        json::GetBool(o, "cam.sky.sun_enabled", s.camera.sky.sun_enabled);
+    ReadColor(o, "cam.sky.color", s.camera.sky.color);
+    ReadColor(o, "cam.sky.horizon", s.camera.sky.horizon);
+
+    s.camera.fog.mode =
+        static_cast<int>(json::GetInt(o, "cam.fog.mode", s.camera.fog.mode));
+    s.camera.fog.density =
+        static_cast<float>(json::GetNum(o, "cam.fog.density", s.camera.fog.density));
+    s.camera.fog.start_distance =
+        static_cast<float>(json::GetNum(o, "cam.fog.start_distance", s.camera.fog.start_distance));
+    s.camera.fog.opacity =
+        static_cast<float>(json::GetNum(o, "cam.fog.opacity", s.camera.fog.opacity));
+    ReadColor(o, "cam.fog.color", s.camera.fog.color);
+
     s.misc.menu_key = static_cast<int>(json::GetInt(o, "misc.menu_key", s.misc.menu_key));
     s.misc.panic_key = static_cast<int>(json::GetInt(o, "misc.panic_key", s.misc.panic_key));
     s.misc.max_entities =
@@ -197,6 +265,8 @@ bool LoadSettings(const std::string& path, std::string& error) {
     s.aim.smoothing = std::clamp(s.aim.smoothing, 1.0f, 200.0f);
     s.aim.max_counts_per_frame = std::clamp(s.aim.max_counts_per_frame, 1, 4000);
     s.esp.box_ratio = std::clamp(s.esp.box_ratio, 0.05f, 2.0f);
+    s.camera.sky.mode = std::clamp(s.camera.sky.mode, 0, 2);
+    s.camera.fog.mode = std::clamp(s.camera.fog.mode, 0, 2);
     if (!(s.misc.coord_limit > 0.0f)) {
         s.misc.coord_limit = 1.0e7f;
     }

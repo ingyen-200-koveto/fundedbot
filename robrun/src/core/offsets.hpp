@@ -75,6 +75,24 @@ struct OffsetTable {
     Offset entity_stride;      // AddrKind::Size
     Offset noclip_mode_on;     // AddrKind::Value, written into local_move_mode
 
+    // --- camera (freecam) ---------------------------------------------------
+    Offset camera_position;    // Rva to world-space Vec3 of the active camera
+
+    // --- sky / environment --------------------------------------------------
+    Offset sky_enabled;        // FileOffset bool byte: 1 = on, 0 = off
+    Offset sky_brightness;     // FileOffset float multiplier
+    Offset sky_color;          // FileOffset first float of zenith colour (R,G,B)
+    Offset sky_horizon_color;  // FileOffset first float of horizon colour (R,G,B)
+    Offset sky_rotation;       // FileOffset float rotation (degrees or radians)
+    Offset sun_enabled;        // FileOffset bool byte for sun visibility
+
+    // --- fog ----------------------------------------------------------------
+    Offset fog_enabled;        // FileOffset bool byte: 1 = on, 0 = off
+    Offset fog_density;        // FileOffset float exponential density
+    Offset fog_start_distance; // FileOffset float linear-fog start world units
+    Offset fog_opacity;        // FileOffset float 0-1 max alpha
+    Offset fog_color;          // FileOffset first float of fog colour (R,G,B)
+
     // Structural facts about the container, not addresses. Defaults are
     // assumptions and only take effect once the offsets they describe are known.
     bool list_is_array_of_pointers = true;

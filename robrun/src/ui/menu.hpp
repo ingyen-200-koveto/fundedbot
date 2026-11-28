@@ -16,6 +16,8 @@ struct MenuContext {
     const AimState* aim = nullptr;
     const MovementState* movement = nullptr;
     const LootState* loot = nullptr;
+    const FreecamState* freecam = nullptr;
+    const SkyState* sky = nullptr;
     std::string settings_path = "settings.json";
     std::string offsets_path = "offsets.json";
     std::string last_message;

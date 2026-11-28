@@ -34,6 +34,8 @@ rr::Mouse g_mouse;
 rr::AimState g_aim;
 rr::MovementState g_movement;
 rr::LootState g_loot;
+rr::FreecamState g_freecam;
+rr::SkyState g_sky;
 rr::MenuContext g_menu;
 
 bool g_requested_writable = false;
@@ -88,7 +90,12 @@ void OnFrame(HWND window, int width, int height) {
         g_mouse.ReleaseAll();
         settings.move.noclip = false;
         settings.loot.range_override = false;
+        settings.camera.freecam.enabled = false;
+        settings.camera.sky.mode = 0;
+        settings.camera.fog.mode = 0;
         rr::RunMovement(g_world, settings, g_process, g_keys, g_movement);
+        rr::RunFreecam(g_world, settings, g_process, g_keys, g_freecam);
+        rr::RunSky(settings, g_process, g_sky);
         rr::RunLoot(g_world, settings, g_process, g_loot, nullptr, width, height);
         rr::RequestHookUnload();
         return;
@@ -111,6 +118,8 @@ void OnFrame(HWND window, int width, int height) {
     rr::RunEsp(g_world, settings, background, width, height);
     rr::RunLoot(g_world, settings, g_process, g_loot, background, width, height);
     rr::RunMovement(g_world, settings, g_process, g_keys, g_movement);
+    rr::RunFreecam(g_world, settings, g_process, g_keys, g_freecam);
+    rr::RunSky(settings, g_process, g_sky);
     rr::RunAimbot(g_world, settings, g_process, g_keys, g_mouse, g_aim, background, width, height);
 
     if (settings.misc.draw_crosshair) {
@@ -155,6 +164,8 @@ DWORD WINAPI Worker(LPVOID parameter) {
     g_menu.aim = &g_aim;
     g_menu.movement = &g_movement;
     g_menu.loot = &g_loot;
+    g_menu.freecam = &g_freecam;
+    g_menu.sky = &g_sky;
     g_menu.settings_path = g_settings_path;
     g_menu.offsets_path = g_offsets_path;
 

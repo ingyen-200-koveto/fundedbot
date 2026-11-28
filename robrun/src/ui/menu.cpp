@@ -12,6 +12,8 @@ const char* kFovModes[] = {"screen pixels", "angular degrees"};
 const char* kNoclipModes[] = {"move-mode write", "position fly"};
 const char* kUpAxes[] = {"Z up", "Y up"};
 const char* kLayouts[] = {"row major", "column major"};
+const char* kSkyModes[] = {"Original", "No sky", "Custom"};
+const char* kFogModes[] = {"Original", "No fog", "Custom"};
 
 void KeyPicker(const char* label, int* vk) {
     ImGui::PushID(label);
@@ -99,8 +101,8 @@ void DrawAimTab(Settings& s, const MenuContext& ctx) {
     }
 }
 
-void DrawMiscTab(Settings& s, const MenuContext& ctx) {
-    if (ImGui::CollapsingHeader("noclip", ImGuiTreeNodeFlags_DefaultOpen)) {
+void DrawMovementTab(Settings& s, const MenuContext& ctx) {
+    if (ImGui::CollapsingHeader("Player noclip", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::Checkbox("enable noclip", &s.move.noclip);
         ImGui::Combo("path", &s.move.mode, kNoclipModes, 2);
         ImGui::Checkbox("zero gravity", &s.move.zero_gravity);
@@ -116,6 +118,70 @@ void DrawMiscTab(Settings& s, const MenuContext& ctx) {
                                ctx.movement->last_reason.c_str());
         }
     }
+}
+
+void DrawCameraTab(Settings& s, const MenuContext& ctx) {
+    if (ImGui::CollapsingHeader("F9 Freecam", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Checkbox("enable freecam (toggle with key)", &s.camera.freecam.enabled);
+        KeyPicker("toggle key (F9)", &s.camera.freecam.key);
+        KeyPicker("boost key (Shift)", &s.camera.freecam.key_boost);
+        ImGui::SliderFloat("speed", &s.camera.freecam.speed, 0.1f, 500.0f, "%.2f");
+        ImGui::SliderFloat("boost multiplier", &s.camera.freecam.boost_multiplier,
+                           1.0f, 20.0f, "%.1f");
+        ImGui::TextDisabled("WASD + Space/Ctrl to fly; Shift for boost");
+        KeyPicker("forward", &s.camera.freecam.key_forward);
+        KeyPicker("back",    &s.camera.freecam.key_back);
+        KeyPicker("left",    &s.camera.freecam.key_left);
+        KeyPicker("right",   &s.camera.freecam.key_right);
+        KeyPicker("up",      &s.camera.freecam.key_up);
+        KeyPicker("down",    &s.camera.freecam.key_down);
+        if (ctx.freecam != nullptr) {
+            if (ctx.freecam->active) {
+                ImGui::TextColored(ImVec4(0.45f, 0.90f, 0.45f, 1.0f), "active");
+            }
+            if (!ctx.freecam->last_reason.empty()) {
+                ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.35f, 1.0f), "%s",
+                                   ctx.freecam->last_reason.c_str());
+            }
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Local Sky", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Combo("sky mode", &s.camera.sky.mode, kSkyModes, 3);
+        if (static_cast<SkyMode>(s.camera.sky.mode) == SkyMode::Custom) {
+            ImGui::SliderFloat("brightness", &s.camera.sky.brightness, 0.0f, 10.0f, "%.3f");
+            ImGui::SliderFloat("rotation", &s.camera.sky.rotation, -360.0f, 360.0f, "%.1f");
+            ImGui::Checkbox("sun visible", &s.camera.sky.sun_enabled);
+            ImGui::ColorEdit4("sky colour", s.camera.sky.color, ImGuiColorEditFlags_NoInputs);
+            ImGui::ColorEdit4("horizon colour", s.camera.sky.horizon,
+                              ImGuiColorEditFlags_NoInputs);
+        }
+        ImGui::TextDisabled("requires sky_* offsets in CONFIG");
+        if (ctx.sky != nullptr && !ctx.sky->last_reason.empty() && ctx.sky->sky_modified) {
+            ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.35f, 1.0f), "%s",
+                               ctx.sky->last_reason.c_str());
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Local Fog", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Combo("fog mode", &s.camera.fog.mode, kFogModes, 3);
+        if (static_cast<FogMode>(s.camera.fog.mode) == FogMode::Custom) {
+            ImGui::SliderFloat("density", &s.camera.fog.density,
+                               0.0f, 1.0f, "%.4f", ImGuiSliderFlags_Logarithmic);
+            ImGui::SliderFloat("start distance", &s.camera.fog.start_distance,
+                               0.0f, 100000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+            ImGui::SliderFloat("opacity", &s.camera.fog.opacity, 0.0f, 1.0f, "%.2f");
+            ImGui::ColorEdit4("fog colour", s.camera.fog.color, ImGuiColorEditFlags_NoInputs);
+        }
+        ImGui::TextDisabled("requires fog_* offsets in CONFIG");
+        if (ctx.sky != nullptr && !ctx.sky->last_reason.empty() && ctx.sky->fog_modified) {
+            ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.35f, 1.0f), "%s",
+                               ctx.sky->last_reason.c_str());
+        }
+    }
+}
+
+void DrawMiscTab(Settings& s, const MenuContext& ctx) {
     if (ImGui::CollapsingHeader("loot", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::Checkbox("loot ESP", &s.loot.esp);
         ImGui::SameLine();
@@ -247,7 +313,7 @@ void DrawMenu(MenuContext& ctx) {
     if (ctx.settings == nullptr) {
         return;
     }
-    ImGui::SetNextWindowSize(ImVec2(440.0f, 560.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(460.0f, 580.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(80.0f, 80.0f), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("robrun external", nullptr, ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
@@ -260,6 +326,14 @@ void DrawMenu(MenuContext& ctx) {
         }
         if (ImGui::BeginTabItem("AIMBOT")) {
             DrawAimTab(*ctx.settings, ctx);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("MOVEMENT")) {
+            DrawMovementTab(*ctx.settings, ctx);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("CAMERA")) {
+            DrawCameraTab(*ctx.settings, ctx);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("MISC")) {

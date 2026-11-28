@@ -67,6 +67,8 @@ int main() {
     rr::AimState aim_state;
     rr::MovementState movement_state;
     rr::LootState loot_state;
+    rr::FreecamState freecam_state;
+    rr::SkyState sky_state;
 
     rr::MenuContext menu;
     menu.settings = &settings;
@@ -75,6 +77,8 @@ int main() {
     menu.aim = &aim_state;
     menu.movement = &movement_state;
     menu.loot = &loot_state;
+    menu.freecam = &freecam_state;
+    menu.sky = &sky_state;
 
     bool menu_open = true;
     overlay.SetInteractive(true, nullptr);
@@ -130,6 +134,8 @@ int main() {
         rr::RunEsp(world, settings, background, width, height);
         rr::RunLoot(world, settings, process, loot_state, background, width, height);
         rr::RunMovement(world, settings, process, keys, movement_state);
+        rr::RunFreecam(world, settings, process, keys, freecam_state);
+        rr::RunSky(settings, process, sky_state);
         rr::RunAimbot(world, settings, process, keys, mouse, aim_state, background, width, height);
 
         if (settings.misc.draw_crosshair) {
@@ -156,7 +162,12 @@ int main() {
     mouse.ReleaseAll();
     settings.move.noclip = false;
     settings.loot.range_override = false;
+    settings.camera.freecam.enabled = false;
+    settings.camera.sky.mode = 0;
+    settings.camera.fog.mode = 0;
     rr::RunMovement(world, settings, process, keys, movement_state);
+    rr::RunFreecam(world, settings, process, keys, freecam_state);
+    rr::RunSky(settings, process, sky_state);
     rr::RunLoot(world, settings, process, loot_state, nullptr, overlay.Width(), overlay.Height());
 
     if (rr::SaveSettings("settings.json", error)) {
