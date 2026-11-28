@@ -16,7 +16,7 @@
 #include <chrono>
 #include <thread>
 
-static const wchar_t* kProcess = L"RobRun-Win64-Shipping.exe";
+static const wchar_t* kProcess = L"ROB RUN.exe";
 
 // ---------------- memory attach ----------------
 struct Mem {
@@ -121,7 +121,7 @@ static void write_json(const std::filesystem::path& out,
                        const std::vector<std::pair<std::string,uintptr_t>>& rvas) {
   std::ofstream f(out);
   f << "{\n";
-  f << "  \"process\": \"RobRun-Win64-Shipping.exe\",\n";
+  f << "  \"process\": \"ROB RUN.exe\",\n";
   f << "  \"module_base\": \"0x" << std::hex << g_mem.base << "\",\n";
   f << "  \"module_size\": \"0x" << std::hex << g_mem.msize << "\",\n";
   f << "  \"timestamp\":   " << std::dec << std::chrono::duration_cast<std::chrono::seconds>(

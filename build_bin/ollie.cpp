@@ -20,8 +20,8 @@
 
 // ----------------------------- OFFSETS (FILL per build) -----------------------------
 namespace off {
-  static const wchar_t* kProcess = L"RobRun-Win64-Shipping.exe";
-  static const wchar_t* kModule  = L"RobRun-Win64-Shipping.exe";
+  static const wchar_t* kProcess = L"ROB RUN.exe";
+  static const wchar_t* kModule  = L"ROB RUN.exe";
   constexpr uintptr_t UWorld           = 0x0A1B2C30;
   constexpr uintptr_t OwningGameInst   = 0x1C0;
   constexpr uintptr_t LocalPlayers     = 0x38;
