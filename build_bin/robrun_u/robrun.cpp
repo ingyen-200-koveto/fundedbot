@@ -30,13 +30,13 @@ enum SkyMode     { SKY_ORIG=0, SKY_NONE, SKY_CUSTOM };
 enum FogMode     { FOG_ORIG=0, FOG_NONE, FOG_CUSTOM };
 
 struct Cfg {
-  // ---- Weaponry / Aimbot ----
+  // ---- Weaponry ----
   bool  aim_enabled        = true;
   bool  aim_key_enabled    = true;
-  int   aim_key            = VK_RBUTTON;   // Right Mouse
-  int   aim_key_delay      = 1;            // ticks
+  int   aim_key            = VK_RBUTTON;
+  int   aim_key_delay      = 1;
   int   aim_priority       = AP_CLOSEST_CROSS;
-  int   aim_max_dist       = 184;          // meters
+  int   aim_max_dist       = 184;
   bool  aim_stick_target   = true;
   bool  aim_target_nonvis  = false;
   bool  aim_skip_knocked   = true;
@@ -55,7 +55,7 @@ struct Cfg {
   bool  aim_fov_dynamic    = false;
   bool  aim_target_line    = false;
   int   aim_radius         = 46;
-  int   aim_smoothing      = 4;           // 1 = lock, 2-20 softens
+  int   aim_smoothing      = 4;
 
   // ---- Visuals / Players ----
   bool  esp_enabled   = true;
@@ -87,10 +87,8 @@ struct Cfg {
   bool  esp_text_outline = true;
   int   overlay_fps      = 125;
   bool  perf_hud         = true;
-  bool  second_screen    = false;
-  int   second_screen_idx= 1;
 
-  // ---- Visuals / Items (loot) ----
+  // ---- Items (loot) ----
   bool  loot_enabled      = true;
   bool  loot_fast_reveal  = false;
   int   loot_reveal_speed = 1;
@@ -99,29 +97,25 @@ struct Cfg {
   bool  loot_hide_unpriced= false;
   int   esp_range_loot    = 250;
   int   esp_range_vehicle = 400;
-  char  loot_search[64]   = {};
-  bool  loot_search_active= false;
   bool  world_vehicles    = false;
   bool  world_containers  = false;
 
-  // ---- Visuals / Widgets ----
+  // ---- Widgets ----
   bool  radar_enabled = true;
-  int   radar_scale   = 100;        // 50..150 %
+  int   radar_scale   = 100;
   int   radar_range   = 200;
   bool  player_list   = true;
   bool  player_list_clan = true;
   bool  mannequin_preview = true;
 
-  // ---- Visuals / Crosshair ----
+  // ---- Crosshair & Homesteads ----
   bool  cross_enabled = false;
   int   cross_size    = 10;
+  bool  home_doors    = false;
+  bool  home_safes    = false;
+  bool  home_alarms   = false;
 
-  // ---- Visuals / Homesteads ----
-  bool  home_doors        = false;
-  bool  home_safes        = false;
-  bool  home_alarms       = false;
-
-  // ---- Miscellaneous ----
+  // ---- Misc ----
   bool  noclip        = false;
   int   noclip_speed  = 600;
   bool  freecam       = false;
@@ -129,31 +123,21 @@ struct Cfg {
   bool  bhop          = false;
   bool  cheatmodel_flip = false;
   bool  autoaim_native  = false;
-  // sky
   int   sky_mode      = SKY_ORIG;
-  float sky_color[3]  = { 0.40f, 0.65f, 0.95f };
   int   sky_bright_p  = 100;
   int   sky_horiz_p   = 50;
   int   sky_rot       = 0;
   int   sun_pitch     = 45;
   int   sun_yaw       = 90;
-  // fog
   int   fog_mode      = FOG_ORIG;
   int   fog_density_p = 30;
   int   fog_start     = 500;
   int   fog_opacity_p = 70;
-  float fog_color[3]  = { 0.55f, 0.60f, 0.70f };
-
-  // ---- Mobile ----
-  bool  mobile_enabled = false;
-  int   mobile_port    = 8787;
 
   // ---- Keys ----
   int   key_menu     = VK_F1;
   int   key_exit     = VK_END;
   int   key_freecam  = VK_F9;
-  int   key_search_mod = VK_CONTROL;
-  int   key_search     = 'K';
 } cfg;
 
 static std::atomic<bool> g_run{true};
@@ -175,7 +159,7 @@ struct V3 { float x,y,z;
 struct V2 { float x,y; };
 
 // ============================================================
-// Scanner
+// Scanner & memory
 // ============================================================
 static std::vector<int> parse_pattern(const char* s) {
   std::vector<int> out; std::istringstream is(s); std::string t;
@@ -268,7 +252,7 @@ static bool resolve_battle_model() {
 // Snapshot
 // ============================================================
 enum RoleKind { RK_OTHER=0, RK_POLICE, RK_CRIMINAL, RK_CIVILIAN };
-struct Entity { uint64_t actor{}; V3 pos{}, head{}; int hp=100; int role=RK_OTHER; std::string name; bool knocked=false; bool valid=false; };
+struct Entity { uint64_t actor{}; V3 pos{}, head{}; int hp=100; int role=RK_OTHER; bool knocked=false; bool valid=false; };
 struct View   { V3 pos; float yaw, pitch, fov; int w=1920, h=1080; };
 static std::vector<Entity> g_ents;
 static View g_view;
@@ -355,7 +339,7 @@ static void flip_native_cheats() {
 }
 
 // ============================================================
-// Input
+// Input / aim
 // ============================================================
 static bool khold(int v){ return (GetAsyncKeyState(v) & 0x8000) != 0; }
 static void mmove(int dx, int dy) { INPUT i{}; i.type=INPUT_MOUSE; i.mi.dx=dx; i.mi.dy=dy; i.mi.dwFlags=MOUSEEVENTF_MOVE; SendInput(1,&i,sizeof i); }
@@ -366,7 +350,6 @@ static bool role_visible_cfg(int r) {
                case RK_CIVILIAN: return cfg.role_show_civilian;
                default: return cfg.role_show_other; }
 }
-
 static void do_aim() {
   if (!cfg.aim_enabled) return;
   if (cfg.aim_key_enabled && !khold(cfg.aim_key)) return;
@@ -393,7 +376,6 @@ static void do_aim() {
   }
   if (mx || my) mmove(mx, my);
 }
-
 static void worker() {
   using namespace std::chrono_literals;
   while (g_run.load()) {
@@ -416,31 +398,36 @@ static void worker() {
 // ============================================================
 static HWND g_hwnd; static HDC g_memDC; static HBITMAP g_memBmp;
 static int g_w, g_h;
-static HFONT g_f_title, g_f_tab, g_f_body, g_f_sm;
+static HFONT g_f_brand, g_f_title, g_f_sect, g_f_body, g_f_sm, g_f_key;
 static POINT g_mouse{};
 static bool  g_mdown=false, g_mprev=false, g_mclick=false;
 static bool  g_last_menu_state = false;
 
-// ---- Palette: Fekete + Neon Kék ----
-static const COLORREF C_BG         = RGB(6,8,14);
-static const COLORREF C_PANEL      = RGB(14,18,26);
-static const COLORREF C_PANEL2     = RGB(18,22,32);
-static const COLORREF C_SIDEBAR    = RGB(10,14,22);
-static const COLORREF C_SIDE_ACT   = RGB(14,36,80);
-static const COLORREF C_BORDER     = RGB(30,40,56);
-static const COLORREF C_DIV        = RGB(24,30,44);
-static const COLORREF C_TEXT       = RGB(232,238,248);
-static const COLORREF C_TEXT_DIM   = RGB(120,134,160);
-static const COLORREF C_NEON       = RGB(50,160,255);
+// Palette — fekete + neon kék, premium contrast
+static const COLORREF C_BG         = RGB(8,10,16);
+static const COLORREF C_CARD       = RGB(18,22,30);
+static const COLORREF C_CARD_HI    = RGB(26,32,44);
+static const COLORREF C_SIDEBAR    = RGB(12,15,22);
+static const COLORREF C_SIDE_ACT   = RGB(22,56,110);
+static const COLORREF C_BORDER     = RGB(38,48,66);
+static const COLORREF C_BORDER_DIM = RGB(26,32,46);
+static const COLORREF C_TEXT       = RGB(238,242,250);
+static const COLORREF C_TEXT_DIM   = RGB(130,144,170);
+static const COLORREF C_TEXT_FAINT = RGB(80,92,112);
+static const COLORREF C_NEON       = RGB(60,165,255);
+static const COLORREF C_NEON_HI    = RGB(120,210,255);
 static const COLORREF C_NEON_DARK  = RGB(20,90,200);
 static const COLORREF C_POLICE     = RGB(80,160,255);
 static const COLORREF C_CRIM       = RGB(255,80,80);
 static const COLORREF C_CIVIL      = RGB(180,240,180);
-static const COLORREF C_OTHER      = RGB(190,190,190);
+static const COLORREF C_OTHER      = RGB(180,180,180);
 static const COLORREF C_WARN       = RGB(255,170,60);
+static const COLORREF C_SHADOW     = RGB(0,0,0);
 
 // drawing primitives
-static void fill_rect(HDC dc, int x, int y, int w, int h, COLORREF c) { RECT r{x,y,x+w,y+h}; HBRUSH b=CreateSolidBrush(c); FillRect(dc,&r,b); DeleteObject(b); }
+static void fill_rect(HDC dc, int x, int y, int w, int h, COLORREF c) {
+  RECT r{x,y,x+w,y+h}; HBRUSH b=CreateSolidBrush(c); FillRect(dc,&r,b); DeleteObject(b);
+}
 static void stroke_rect(HDC dc, int x, int y, int w, int h, COLORREF c, int t=1) {
   HPEN p=CreatePen(PS_SOLID,t,c); HGDIOBJ op=SelectObject(dc,p); HGDIOBJ ob=SelectObject(dc,GetStockObject(NULL_BRUSH));
   Rectangle(dc,x,y,x+w,y+h); SelectObject(dc,op); SelectObject(dc,ob); DeleteObject(p);
@@ -458,8 +445,8 @@ static int text_w(HDC dc, const char* s, HFONT f) {
   SIZE sz{}; GetTextExtentPoint32A(dc, s, (int)strlen(s), &sz);
   SelectObject(dc,of); return sz.cx;
 }
-static void draw_circle(HDC dc, int cx, int cy, int r, COLORREF c) {
-  HPEN p=CreatePen(PS_SOLID,1,c); HGDIOBJ op=SelectObject(dc,p); HGDIOBJ ob=SelectObject(dc,GetStockObject(NULL_BRUSH));
+static void draw_circle(HDC dc, int cx, int cy, int r, COLORREF c, int t=1) {
+  HPEN p=CreatePen(PS_SOLID,t,c); HGDIOBJ op=SelectObject(dc,p); HGDIOBJ ob=SelectObject(dc,GetStockObject(NULL_BRUSH));
   Ellipse(dc,cx-r,cy-r,cx+r,cy+r); SelectObject(dc,op); SelectObject(dc,ob); DeleteObject(p);
 }
 static void fill_circle(HDC dc, int cx, int cy, int r, COLORREF c) {
@@ -468,490 +455,586 @@ static void fill_circle(HDC dc, int cx, int cy, int r, COLORREF c) {
   Ellipse(dc, cx-r, cy-r, cx+r, cy+r);
   SelectObject(dc, op); SelectObject(dc, ob); DeleteObject(p); DeleteObject(b);
 }
+// Rounded rect (fill + stroke)
+static void rr_fill(HDC dc, int x, int y, int w, int h, int radius, COLORREF c) {
+  HBRUSH br = CreateSolidBrush(c); HGDIOBJ ob = SelectObject(dc, br);
+  HPEN p = CreatePen(PS_SOLID, 1, c); HGDIOBJ op = SelectObject(dc, p);
+  RoundRect(dc, x, y, x+w, y+h, radius*2, radius*2);
+  SelectObject(dc, op); SelectObject(dc, ob); DeleteObject(p); DeleteObject(br);
+}
+static void rr_stroke(HDC dc, int x, int y, int w, int h, int radius, COLORREF c, int t=1) {
+  HPEN p = CreatePen(PS_SOLID, t, c); HGDIOBJ op = SelectObject(dc, p);
+  HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+  RoundRect(dc, x, y, x+w, y+h, radius*2, radius*2);
+  SelectObject(dc, op); SelectObject(dc, ob); DeleteObject(p);
+}
+// Soft shadow (offset dark pad under a card)
+static void rr_shadow(HDC dc, int x, int y, int w, int h, int radius) {
+  for (int s = 6; s >= 1; --s) {
+    int alpha_approx = s * 8;  // not real alpha; fake with dark fill
+    COLORREF c = RGB(alpha_approx/2, alpha_approx/2, alpha_approx/2);
+    rr_stroke(dc, x - s/2, y - s/2 + s*2, w + s, h + s, radius + s/2, c, 1);
+  }
+}
 static bool point_in(POINT p, int x, int y, int w, int h) { return p.x >= x && p.x < x+w && p.y >= y && p.y < y+h; }
 static bool click_in(int x, int y, int w, int h) { return g_mclick && point_in(g_mouse, x, y, w, h); }
 
-// ---------- widgets ----------
-static int W_toggle(HDC dc, int x, int y, int w, const char* label, bool* v) {
-  int kh = 22;
-  if (click_in(x, y-2, w, kh+6)) *v = !*v;
-  draw_text(dc, x, y, C_TEXT, label, g_f_body);
-  int bx = x + w - 34, by = y + 2;
-  fill_rect(dc, bx, by, 34, 18, *v ? C_NEON_DARK : RGB(45,50,62));
-  stroke_rect(dc, bx, by, 34, 18, *v ? C_NEON : RGB(70,80,96), 1);
-  int kx = *v ? bx + 18 : bx + 2;
-  fill_circle(dc, kx + 7, by + 9, 7, C_TEXT);
-  return y + 26;
+// ============================================================
+// Keybind rebinder — click to listen, next key wins
+// ============================================================
+static int* g_rebind_target = nullptr;
+static bool g_rebind_need_release = false;
+static char g_rebind_label[48] = {};
+
+static void start_rebind(int* target, const char* label) {
+  g_rebind_target = target;
+  g_rebind_need_release = true;
+  strncpy(g_rebind_label, label, sizeof g_rebind_label - 1);
+  g_rebind_label[sizeof g_rebind_label - 1] = 0;
 }
-static int W_checkbox(HDC dc, int x, int y, const char* label, bool* v, int w = 260) {
-  int box = 16;
-  if (click_in(x, y-2, w, box+6)) *v = !*v;
-  draw_text(dc, x, y, C_TEXT, label, g_f_body);
-  int bx = x + w - box;
-  stroke_rect(dc, bx, y+1, box, box, *v ? C_NEON : C_BORDER, 1);
-  if (*v) {
-    fill_rect(dc, bx+2, y+3, box-4, box-4, C_NEON);
-    draw_line(dc, bx+4, y+9,  bx+7,  y+12, RGB(10,14,18), 2);
-    draw_line(dc, bx+7, y+12, bx+13, y+5,  RGB(10,14,18), 2);
+static void poll_rebind() {
+  if (!g_rebind_target) return;
+  // Wait until mouse + the triggering key is released, so we don't instantly capture the click
+  if (g_rebind_need_release) {
+    if (!khold(VK_LBUTTON)) g_rebind_need_release = false;
+    return;
   }
-  return y + 24;
-}
-static int W_slider(HDC dc, int x, int y, int w, const char* label, int* val, int mn, int mx, const char* unit="") {
-  char rbuf[48]; snprintf(rbuf, sizeof rbuf, "%d%s", *val, unit);
-  draw_text(dc, x, y, C_TEXT, label, g_f_body);
-  int rw = text_w(dc, rbuf, g_f_sm);
-  draw_text(dc, x + w - rw, y, C_NEON, rbuf, g_f_sm);
-  int by = y + 20, h = 6;
-  if (g_mdown && point_in(g_mouse, x, by-6, w, h+12)) {
-    int rel = g_mouse.x - x; if (rel < 0) rel = 0; if (rel > w) rel = w;
-    *val = mn + (mx - mn) * rel / w;
+  for (int vk = 1; vk < 256; ++vk) {
+    if (vk == VK_LBUTTON) continue;
+    if (khold(vk)) {
+      *g_rebind_target = vk;
+      g_rebind_target = nullptr;
+      g_rebind_label[0] = 0;
+      return;
+    }
   }
-  fill_rect(dc, x, by, w, h, RGB(30,36,48));
-  int fw = w * (*val - mn) / (mx > mn ? (mx - mn) : 1);
-  if (fw < 0) fw = 0; if (fw > w) fw = w;
-  fill_rect(dc, x, by, fw, h, C_NEON);
-  fill_circle(dc, x + fw, by + h/2, 5, C_TEXT);
-  return y + 32;
 }
-static int W_dropdown(HDC dc, int x, int y, int w, const char* label, const char* value) {
-  draw_text(dc, x, y, C_TEXT, label, g_f_body);
-  int bw = 170, by = y + 2, bh = 22;
-  int bx = x + w - bw;
-  stroke_rect(dc, bx, by, bw, bh, C_BORDER, 1);
-  fill_rect(dc, bx+1, by+1, bw-2, bh-2, C_PANEL2);
-  draw_text(dc, bx + 8, by + 3, C_TEXT, value, g_f_sm);
-  draw_line(dc, bx + bw - 14, by + 9,  bx + bw - 10, by + 13, C_NEON, 2);
-  draw_line(dc, bx + bw - 10, by + 13, bx + bw - 6,  by + 9,  C_NEON, 2);
-  return y + bh + 6;
-}
-static int W_keybind(HDC dc, int x, int y, int w, const char* label, int vk);
 static const char* key_name(int vk) {
   switch (vk) {
     case 0x01: return "Left Mouse"; case 0x02: return "Right Mouse";
     case 0x04: return "Middle Mouse"; case 0x05: return "Mouse 4"; case 0x06: return "Mouse 5";
     case VK_SHIFT: return "Shift"; case VK_CONTROL: return "Ctrl"; case VK_MENU: return "Alt";
     case VK_INSERT: return "Insert"; case VK_END: return "End"; case VK_HOME: return "Home";
+    case VK_SPACE: return "Space"; case VK_TAB: return "Tab"; case VK_ESCAPE: return "Esc";
     case VK_F1: return "F1"; case VK_F2: return "F2"; case VK_F3: return "F3"; case VK_F4: return "F4";
     case VK_F5: return "F5"; case VK_F6: return "F6"; case VK_F7: return "F7"; case VK_F8: return "F8";
     case VK_F9: return "F9"; case VK_F10: return "F10"; case VK_F11: return "F11"; case VK_F12: return "F12";
   }
-  static char b[8]; snprintf(b,sizeof b, "0x%02X", vk); return b;
-}
-static int W_keybind(HDC dc, int x, int y, int w, const char* label, int vk) {
-  draw_text(dc, x, y, C_TEXT, label, g_f_body);
-  const char* kn = key_name(vk);
-  int kw = text_w(dc, kn, g_f_sm) + 16;
-  int bx = x + w - kw, by = y - 1, bh = 20;
-  fill_rect(dc, bx, by, kw, bh, C_SIDE_ACT);
-  stroke_rect(dc, bx, by, kw, bh, C_NEON_DARK, 1);
-  draw_text(dc, bx + 8, by + 2, C_NEON, kn, g_f_sm);
-  return y + 24;
-}
-static int W_header(HDC dc, int x, int y, const char* label) {
-  draw_text(dc, x, y, C_TEXT_DIM, label, g_f_tab);
-  return y + 24;
+  static char b[16];
+  if (vk >= 'A' && vk <= 'Z') { snprintf(b, sizeof b, "%c", vk); return b; }
+  if (vk >= '0' && vk <= '9') { snprintf(b, sizeof b, "%c", vk); return b; }
+  snprintf(b, sizeof b, "0x%02X", vk); return b;
 }
 
 // ============================================================
-// Sidebar & tabs
+// Widgets (premium)
+// ============================================================
+static int wdg_toggle(HDC dc, int x, int y, int w, const char* label, bool* v) {
+  int kh = 22;
+  if (click_in(x - 4, y - 4, w + 8, kh + 8)) *v = !*v;
+  draw_text(dc, x, y + 2, C_TEXT, label, g_f_body);
+  int bw = 40, bh = 20;
+  int bx = x + w - bw, by = y + 1;
+  rr_fill(dc, bx, by, bw, bh, bh/2, *v ? C_NEON_DARK : RGB(42,48,62));
+  rr_stroke(dc, bx, by, bw, bh, bh/2, *v ? C_NEON : RGB(70,80,96), 1);
+  int kx = *v ? bx + bw - bh + 1 : bx + 1;
+  fill_circle(dc, kx + bh/2 - 1, by + bh/2, bh/2 - 2, C_TEXT);
+  return y + 30;
+}
+static int wdg_checkbox(HDC dc, int x, int y, int w, const char* label, bool* v) {
+  int box = 16;
+  if (click_in(x - 4, y - 4, w + 8, box + 8)) *v = !*v;
+  draw_text(dc, x, y + 1, C_TEXT, label, g_f_body);
+  int bx = x + w - box, by = y + 2;
+  if (*v) {
+    rr_fill(dc, bx, by, box, box, 4, C_NEON);
+    draw_line(dc, bx + 3, by + 8,  bx + 7,  by + 12, RGB(8,10,16), 2);
+    draw_line(dc, bx + 7, by + 12, bx + 13, by + 4,  RGB(8,10,16), 2);
+  } else {
+    rr_stroke(dc, bx, by, box, box, 4, C_BORDER, 1);
+  }
+  return y + 26;
+}
+static int wdg_slider(HDC dc, int x, int y, int w, const char* label, int* val, int mn, int mx, const char* unit="") {
+  char rbuf[48]; snprintf(rbuf, sizeof rbuf, "%d%s", *val, unit);
+  draw_text(dc, x, y, C_TEXT, label, g_f_body);
+  int rw = text_w(dc, rbuf, g_f_sm);
+  draw_text(dc, x + w - rw, y + 2, C_NEON, rbuf, g_f_sm);
+  int by = y + 22, h = 6;
+  if (g_mdown && point_in(g_mouse, x, by - 6, w, h + 12)) {
+    int rel = g_mouse.x - x; if (rel < 0) rel = 0; if (rel > w) rel = w;
+    *val = mn + (mx - mn) * rel / w;
+  }
+  rr_fill(dc, x, by, w, h, h/2, RGB(28,34,46));
+  int fw = w * (*val - mn) / (mx > mn ? (mx - mn) : 1);
+  if (fw < 2) fw = 2; if (fw > w) fw = w;
+  rr_fill(dc, x, by, fw, h, h/2, C_NEON);
+  fill_circle(dc, x + fw, by + h/2, 7, C_TEXT);
+  fill_circle(dc, x + fw, by + h/2, 4, C_NEON);
+  return y + 34;
+}
+static int wdg_dropdown(HDC dc, int x, int y, int w, const char* label, const char* value, int* idx, int cycle_mod) {
+  draw_text(dc, x, y + 2, C_TEXT, label, g_f_body);
+  int bw = 180, by = y + 1, bh = 22;
+  int bx = x + w - bw;
+  if (click_in(bx, by, bw, bh)) *idx = (*idx + 1) % cycle_mod;
+  rr_fill(dc, bx, by, bw, bh, 6, C_CARD_HI);
+  rr_stroke(dc, bx, by, bw, bh, 6, C_BORDER, 1);
+  draw_text(dc, bx + 10, by + 3, C_TEXT, value, g_f_sm);
+  draw_line(dc, bx + bw - 14, by + 9,  bx + bw - 10, by + 13, C_NEON, 2);
+  draw_line(dc, bx + bw - 10, by + 13, bx + bw - 6,  by + 9,  C_NEON, 2);
+  return y + 30;
+}
+static int wdg_keybind(HDC dc, int x, int y, int w, const char* label, int* vk) {
+  draw_text(dc, x, y + 2, C_TEXT, label, g_f_body);
+  bool is_listening = (g_rebind_target == vk);
+  const char* kn = is_listening ? "Press any key..." : key_name(*vk);
+  int kw = text_w(dc, kn, g_f_key) + 20;
+  if (kw < 70) kw = 70;
+  int bx = x + w - kw, by = y - 1, bh = 24;
+  if (click_in(bx, by, kw, bh)) start_rebind(vk, label);
+  rr_fill(dc, bx, by, kw, bh, 8, is_listening ? C_NEON_DARK : C_CARD_HI);
+  rr_stroke(dc, bx, by, kw, bh, 8, is_listening ? C_NEON : C_BORDER, 1);
+  draw_text(dc, bx + 10, by + 4, is_listening ? C_TEXT : C_NEON, kn, g_f_key);
+  return y + 30;
+}
+static int wdg_card_header(HDC dc, int x, int y, const char* title) {
+  draw_text(dc, x, y, C_NEON, title, g_f_sect);
+  return y + 24;
+}
+// draw a card panel background with shadow + border
+static void draw_card(HDC dc, int x, int y, int w, int h) {
+  rr_fill(dc, x + 1, y + 2, w, h, 12, RGB(4,6,10)); // subtle shadow
+  rr_fill(dc, x, y, w, h, 12, C_CARD);
+  rr_stroke(dc, x, y, w, h, 12, C_BORDER, 1);
+}
+
+// ============================================================
+// Round menu-toggle gadget (floating, draggable)
+// ============================================================
+static int   g_gadget_x = -1, g_gadget_y = -1;
+static bool  g_drag_gadget = false;
+static POINT g_drag_off{};
+
+static void draw_gadget(HDC dc) {
+  int r = 22;
+  if (g_gadget_x < 0) { g_gadget_x = 30 + r; g_gadget_y = g_h/2; }
+  int cx = g_gadget_x, cy = g_gadget_y;
+  // soft outer glow
+  draw_circle(dc, cx, cy, r + 6, C_NEON_DARK, 1);
+  draw_circle(dc, cx, cy, r + 3, C_NEON_DARK, 1);
+  // core
+  fill_circle(dc, cx, cy, r, C_CARD);
+  draw_circle(dc, cx, cy, r, C_NEON, 2);
+  // label
+  draw_text(dc, cx - 11, cy - 8, C_NEON, "SW", g_f_body);
+  // drag / click
+  if (g_mdown && !g_drag_gadget && (g_mouse.x - cx)*(g_mouse.x - cx) + (g_mouse.y - cy)*(g_mouse.y - cy) <= r*r) {
+    g_drag_gadget = true;
+    g_drag_off.x = g_mouse.x - cx;
+    g_drag_off.y = g_mouse.y - cy;
+  }
+  if (!g_mdown && g_drag_gadget) {
+    g_drag_gadget = false;
+    int dx = g_mouse.x - cx, dy = g_mouse.y - cy;
+    if (abs(dx) + abs(dy) < 5) g_menu_open = !g_menu_open.load();
+  }
+  if (g_drag_gadget) {
+    g_gadget_x = g_mouse.x - g_drag_off.x;
+    g_gadget_y = g_mouse.y - g_drag_off.y;
+    if (g_gadget_x < r) g_gadget_x = r;
+    if (g_gadget_y < r) g_gadget_y = r;
+    if (g_gadget_x > g_w - r) g_gadget_x = g_w - r;
+    if (g_gadget_y > g_h - r) g_gadget_y = g_h - r;
+  }
+}
+
+// ============================================================
+// Sidebar
 // ============================================================
 enum Page {
-  PG_WEAPONRY = 0,
-  PG_VIS_PLAYERS, PG_VIS_SCREEN, PG_VIS_ITEMS, PG_VIS_WIDGETS, PG_VIS_CROSSHAIR, PG_VIS_HOMESTEADS,
-  PG_MISC, PG_CONFIG,
+  PG_WEAPONRY = 0, PG_VISUALS, PG_WORLD, PG_MISC, PG_CONFIG,
   PG_COUNT
 };
 static int g_page = PG_WEAPONRY;
-static bool g_visuals_expanded = true;
-static bool g_misc_expanded = false;
 
-struct SidebarItem { const char* label; int page; int indent; bool* expand; const char* parent_group; };
-
+struct SideEntry { const char* label; const char* sub; int page; };
+static const SideEntry SIDE[] = {
+  { "Weaponry",      "Aimbot, targeting, control",   PG_WEAPONRY },
+  { "Visuals",       "ESP, radar, screen",           PG_VISUALS  },
+  { "World",         "Loot, vehicles, map",          PG_WORLD    },
+  { "Miscellaneous", "Movement, world mods",         PG_MISC     },
+  { "Configuration", "Keys, driver, loader",         PG_CONFIG   },
+};
 static void draw_sidebar(HDC dc, int x, int y, int w, int h) {
-  fill_rect(dc, x, y, w, h, C_SIDEBAR);
-  draw_line(dc, x + w - 1, y, x + w - 1, y + h, C_DIV, 1);
+  rr_fill(dc, x, y, w, h, 12, C_SIDEBAR);
+  // brand block
+  int by = y + 26;
+  draw_text(dc, x + 22, by,      C_NEON, "TripleSW",         g_f_brand);
+  draw_text(dc, x + 22, by + 32, C_TEXT_DIM, "Rob Run",      g_f_sm);
 
-  // Title
-  draw_text(dc, x + 16, y + 18, C_NEON, "TripleSW", g_f_title);
-  draw_text(dc, x + 16, y + 46, C_TEXT_DIM, "Rob Run External", g_f_sm);
-
-  int iy = y + 90;
-  auto draw_top = [&](const char* label, bool* expand, bool active, int& out_y, int page_if_no_sub) {
-    int H = 36;
-    bool over = point_in(g_mouse, x + 8, iy, w - 16, H);
-    if (active) fill_rect(dc, x + 8, iy, w - 16, H, C_SIDE_ACT);
-    // dot icon
-    fill_circle(dc, x + 24, iy + H/2, 4, active ? C_NEON : C_TEXT_DIM);
-    draw_text(dc, x + 40, iy + 10, active ? C_NEON : (over ? C_TEXT : C_TEXT_DIM), label, g_f_body);
-    if (expand) {
-      const char* ch = *expand ? "v" : ">";
-      draw_text(dc, x + w - 24, iy + 10, over ? C_TEXT : C_TEXT_DIM, ch, g_f_sm);
-      if (click_in(x + 8, iy, w - 16, H)) *expand = !*expand;
-    } else if (click_in(x + 8, iy, w - 16, H)) {
-      g_page = page_if_no_sub;
-    }
-    iy += H;
-    out_y = iy;
-  };
-  int tmp;
-  // Weaponry
-  draw_top("Weaponry", nullptr, g_page == PG_WEAPONRY, tmp, PG_WEAPONRY);
-  // Visuals (expandable)
-  draw_top("Visuals", &g_visuals_expanded, (g_page >= PG_VIS_PLAYERS && g_page <= PG_VIS_HOMESTEADS), tmp, PG_VIS_PLAYERS);
-  if (g_visuals_expanded) {
-    const char* subs[] = { "Players", "Screen", "Items", "Widgets", "Crosshair", "Homesteads" };
-    int pg_base = PG_VIS_PLAYERS;
-    for (int i = 0; i < 6; ++i) {
-      int H = 26;
-      bool over = point_in(g_mouse, x + 8, iy, w - 16, H);
-      bool active = g_page == pg_base + i;
-      if (active) fill_rect(dc, x + 46, iy + 3, 2, H - 6, C_NEON);
-      draw_text(dc, x + 56, iy + 5, active ? C_NEON : (over ? C_TEXT : C_TEXT_DIM), subs[i], g_f_body);
-      if (click_in(x + 8, iy, w - 16, H)) g_page = pg_base + i;
-      iy += H;
-    }
+  int iy = y + 110;
+  for (int i = 0; i < (int)(sizeof(SIDE)/sizeof(SIDE[0])); ++i) {
+    int ih = 54;
+    bool active = g_page == SIDE[i].page;
+    bool over = point_in(g_mouse, x + 10, iy, w - 20, ih);
+    if (active) rr_fill(dc, x + 10, iy, w - 20, ih, 10, C_SIDE_ACT);
+    else if (over) rr_fill(dc, x + 10, iy, w - 20, ih, 10, C_CARD_HI);
+    // left indicator
+    if (active) fill_rect(dc, x + 10, iy + 10, 3, ih - 20, C_NEON);
+    draw_text(dc, x + 26, iy + 10, active ? C_TEXT : (over ? C_TEXT : C_TEXT_DIM), SIDE[i].label, g_f_body);
+    draw_text(dc, x + 26, iy + 30, C_TEXT_FAINT, SIDE[i].sub, g_f_sm);
+    if (click_in(x + 10, iy, w - 20, ih)) g_page = SIDE[i].page;
+    iy += ih + 6;
   }
-  // Miscellaneous
-  draw_top("Miscellaneous", nullptr, g_page == PG_MISC, tmp, PG_MISC);
-  // Configuration
-  draw_top("Configuration", nullptr, g_page == PG_CONFIG, tmp, PG_CONFIG);
 
-  // Attached status at bottom
-  int sy = y + h - 70;
-  draw_line(dc, x + 16, sy, x + w - 16, sy, C_DIV, 1);
+  // Status at bottom
+  int sy = y + h - 94;
+  draw_line(dc, x + 20, sy, x + w - 20, sy, C_BORDER_DIM, 1);
   const char* st; COLORREF sc;
-  if (!g_attached.load()) { st = "DRIVER NOT LOADED"; sc = C_CRIM; }
-  else if (!g_battle_model) { st = "resolving ..."; sc = C_WARN; }
+  if (!g_attached.load()) { st = "DRIVER OFFLINE"; sc = C_CRIM; }
+  else if (!g_battle_model) { st = "RESOLVING..."; sc = C_WARN; }
   else { st = "LIVE"; sc = C_CIVIL; }
-  draw_text(dc, x + 16, sy + 10, C_TEXT_DIM, "status", g_f_sm);
-  draw_text(dc, x + 16, sy + 28, sc, st, g_f_body);
+  draw_text(dc, x + 22, sy + 16, C_TEXT_DIM, "STATUS", g_f_sm);
+  fill_circle(dc, x + 22 + 4, sy + 46 + 7, 4, sc);
+  draw_text(dc, x + 22 + 16, sy + 42, sc, st, g_f_body);
 }
 
 // ============================================================
-// Pages (right panel)
+// Page content — grouped into cards
 // ============================================================
-static const char* aim_prio_text() {
-  const char* a[] = { "Closest To Crosshair", "Lowest Health", "Closest Distance" };
-  return a[cfg.aim_priority % 3];
-}
-static const char* sky_mode_text() { const char* a[] = {"Original","No sky","Custom"}; return a[cfg.sky_mode%3]; }
-static const char* fog_mode_text() { const char* a[] = {"Original","No fog","Custom"}; return a[cfg.fog_mode%3]; }
-static const char* box_style_text(){ const char* a[] = {"Full rectangles","Corner boxes"}; return a[cfg.esp_box_style%2]; }
-static const char* hp_place_text() { const char* a[] = {"Left","Right","Top","Bottom"}; return a[cfg.esp_hp_place%4]; }
+static void page_weaponry(HDC dc, int x, int y, int w, int h) {
+  int gap = 14;
+  int col = (w - gap) / 2;
+  int card_pad = 18;
+  int card_pad_y = 16;
 
-// draw a simple mannequin preview (right side, floating)
-static void draw_mannequin_preview(HDC dc, int px, int py) {
-  int pw = 200, ph = 270;
-  fill_rect(dc, px, py, pw, ph, C_PANEL);
-  stroke_rect(dc, px, py, pw, ph, C_BORDER, 1);
-  draw_text(dc, px + 14, py + 10, C_TEXT, "ESP Preview", g_f_body);
-  draw_text(dc, px + pw - 36, py + 10, C_NEON, "Cop", g_f_sm);
-  // mannequin
-  int cx = px + pw/2, cy = py + 40;
-  // head
-  draw_circle(dc, cx, cy + 20, 14, C_NEON);
-  // body
-  draw_line(dc, cx, cy + 34, cx, cy + 110, C_NEON, 2);
-  // arms
-  draw_line(dc, cx, cy + 50, cx - 24, cy + 90, C_NEON, 2);
-  draw_line(dc, cx, cy + 50, cx + 24, cy + 90, C_NEON, 2);
-  // legs
-  draw_line(dc, cx, cy + 110, cx - 18, cy + 170, C_NEON, 2);
-  draw_line(dc, cx, cy + 110, cx + 18, cy + 170, C_NEON, 2);
-  // bounding box
-  stroke_rect(dc, cx - 40, cy + 6, 80, 170, C_NEON_DARK, 1);
-  // health bar
-  fill_rect(dc, cx + 50, cy + 6, 4, 170, RGB(30,36,48));
-  fill_rect(dc, cx + 50, cy + 48, 4, 128, RGB(90,220,110));
-  // stats
-  draw_text(dc, px + 14, py + 180, C_TEXT_DIM, "100m   75%", g_f_sm);
-  draw_text(dc, px + 14, py + 220, C_TEXT_DIM, "Held Item / Gear", g_f_sm);
-  draw_text(dc, px + 14, py + 240, C_NEON,     "Username", g_f_sm);
-}
+  // --- Card 1: Aimbot core ---
+  int c1h = 260;
+  draw_card(dc, x, y, col, c1h);
+  int ix = x + card_pad, iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "AIMBOT");
+  iy = wdg_toggle (dc, ix, iy, col - card_pad*2, "Enable Aimbot",        &cfg.aim_enabled);
+  iy = wdg_toggle (dc, ix, iy, col - card_pad*2, "Enable Aim Key",       &cfg.aim_key_enabled);
+  iy = wdg_keybind(dc, ix, iy, col - card_pad*2, "Aim Key",              &cfg.aim_key);
+  iy = wdg_slider (dc, ix, iy, col - card_pad*2, "Aim Key Delay",        &cfg.aim_key_delay, 0, 30, " Ticks");
+  iy = wdg_slider (dc, ix, iy, col - card_pad*2, "Aim Radius",           &cfg.aim_radius,    2, 300, "px");
+  iy = wdg_slider (dc, ix, iy, col - card_pad*2, "Smoothing",            &cfg.aim_smoothing, 1, 20, "");
 
-static void page_weaponry(HDC dc, int x, int y, int w) {
-  int col = w / 2 - 10;
-  int ly = y;
-  int rx = x + col + 20;
-  int ry = y;
-  // Left column: Main
-  ly = W_header(dc, x, ly, "Main");
-  ly = W_checkbox(dc, x, ly, "Enable Aimbot",    &cfg.aim_enabled, col);
-  ly = W_checkbox(dc, x, ly, "Enable Aim Key",   &cfg.aim_key_enabled, col);
-  ly = W_keybind (dc, x, ly, col, "Aim Key", cfg.aim_key);
-  ly = W_slider  (dc, x, ly, col, "Aim Key Delay", &cfg.aim_key_delay, 0, 30, " Ticks");
-  ly = W_slider  (dc, x, ly, col, "Aim Radius",    &cfg.aim_radius,    2, 300, "px");
-  ly = W_slider  (dc, x, ly, col, "Smoothing",     &cfg.aim_smoothing, 1, 20, "");
-  ly += 6;
-  ly = W_header(dc, x, ly, "Targeting");
-  ly = W_dropdown(dc, x, ly, col, "Priority", aim_prio_text());
-  if (click_in(x + col - 170, ly - 28, 170, 22)) cfg.aim_priority = (cfg.aim_priority + 1) % 3;
-  ly = W_slider  (dc, x, ly, col, "Maximum Distance", &cfg.aim_max_dist, 1, 2000, " Meters");
-  ly = W_toggle  (dc, x, ly, col, "Stick To Target",        &cfg.aim_stick_target);
-  ly = W_toggle  (dc, x, ly, col, "Target Non-Visible",     &cfg.aim_target_nonvis);
-  ly = W_toggle  (dc, x, ly, col, "Skip Knocked",           &cfg.aim_skip_knocked);
-  ly = W_toggle  (dc, x, ly, col, "Skip Civilians",         &cfg.aim_skip_civilians);
-  ly = W_toggle  (dc, x, ly, col, "Target Police",          &cfg.aim_target_cops);
-  ly = W_toggle  (dc, x, ly, col, "Target Clan Members",    &cfg.aim_target_clan);
-  ly = W_toggle  (dc, x, ly, col, "Teammate Auto-Detect",   &cfg.aim_teammate_auto);
-  ly = W_toggle  (dc, x, ly, col, "Glass Visibility Fix",   &cfg.aim_glass_vis_fix);
+  // --- Card 2: Targeting ---
+  int c2y = y + c1h + gap;
+  int c2h = h - c1h - gap;
+  draw_card(dc, x, c2y, col, c2h);
+  ix = x + card_pad; iy = c2y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "TARGETING");
+  const char* prios[] = { "Closest To Crosshair", "Lowest Health", "Closest Distance" };
+  iy = wdg_dropdown(dc, ix, iy, col - card_pad*2, "Priority", prios[cfg.aim_priority%3], &cfg.aim_priority, 3);
+  iy = wdg_slider  (dc, ix, iy, col - card_pad*2, "Maximum Distance",     &cfg.aim_max_dist, 1, 2000, " Meters");
+  iy = wdg_toggle  (dc, ix, iy, col - card_pad*2, "Stick To Target",      &cfg.aim_stick_target);
+  iy = wdg_toggle  (dc, ix, iy, col - card_pad*2, "Target Non-Visible",   &cfg.aim_target_nonvis);
+  iy = wdg_toggle  (dc, ix, iy, col - card_pad*2, "Skip Knocked",         &cfg.aim_skip_knocked);
+  iy = wdg_toggle  (dc, ix, iy, col - card_pad*2, "Skip Civilians",       &cfg.aim_skip_civilians);
+  iy = wdg_toggle  (dc, ix, iy, col - card_pad*2, "Target Police",        &cfg.aim_target_cops);
+  iy = wdg_toggle  (dc, ix, iy, col - card_pad*2, "Target Clan Members",  &cfg.aim_target_clan);
 
-  // Right column: Advanced + Weapon Control + Visuals + Preview
-  ry = W_header(dc, rx, ry, "Advanced");
-  ry = W_toggle  (dc, rx, ry, col, "Camera-Only Aimbot",  &cfg.aim_camera_only);
-  ry = W_toggle  (dc, rx, ry, col, "Silent Aim (Risky)",  &cfg.aim_silent);
-  ry = W_slider  (dc, rx, ry, col, "Aim Speed",           &cfg.aim_speed,  1, 100, "%");
-  ry = W_slider  (dc, rx, ry, col, "Assist Strength",     &cfg.aim_assist, 1, 100, "%");
-  ry += 6;
-  ry = W_header(dc, rx, ry, "Weapon Control");
-  ry = W_toggle(dc, rx, ry, col, "No Spread", &cfg.aim_no_spread);
-  ry = W_toggle(dc, rx, ry, col, "No Recoil", &cfg.aim_no_recoil);
-  ry += 6;
-  ry = W_header(dc, rx, ry, "Aimbot Visuals");
-  ry = W_checkbox(dc, rx, ry, "FOV Circle",         &cfg.aim_fov_circle, col);
-  ry = W_checkbox(dc, rx, ry, "Dynamic FOV Circle", &cfg.aim_fov_dynamic, col);
-  ry = W_checkbox(dc, rx, ry, "Target Line",        &cfg.aim_target_line, col);
+  // --- Card 3: Advanced + Weapon ---
+  int rx = x + col + gap;
+  int c3h = 220;
+  draw_card(dc, rx, y, col, c3h);
+  ix = rx + card_pad; iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "ADVANCED");
+  iy = wdg_toggle (dc, ix, iy, col - card_pad*2, "Camera-Only Aimbot",   &cfg.aim_camera_only);
+  iy = wdg_toggle (dc, ix, iy, col - card_pad*2, "Silent Aim (Risky)",   &cfg.aim_silent);
+  iy = wdg_toggle (dc, ix, iy, col - card_pad*2, "Glass Visibility Fix", &cfg.aim_glass_vis_fix);
+  iy = wdg_slider (dc, ix, iy, col - card_pad*2, "Aim Speed",            &cfg.aim_speed,  1, 100, "%");
+  iy = wdg_slider (dc, ix, iy, col - card_pad*2, "Assist Strength",      &cfg.aim_assist, 1, 100, "%");
+
+  // --- Card 4: Weapon control + visuals ---
+  int c4y = y + c3h + gap;
+  int c4h = h - c3h - gap;
+  draw_card(dc, rx, c4y, col, c4h);
+  ix = rx + card_pad; iy = c4y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "WEAPON CONTROL");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "No Spread", &cfg.aim_no_spread);
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "No Recoil", &cfg.aim_no_recoil);
+  iy += 10;
+  iy = wdg_card_header(dc, ix, iy, "AIMBOT VISUALS");
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "FOV Circle",         &cfg.aim_fov_circle);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Dynamic FOV Circle", &cfg.aim_fov_dynamic);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Target Line",        &cfg.aim_target_line);
 }
 
-static void page_players(HDC dc, int x, int y, int w) {
-  int col = w / 2 - 10;
-  int ly = y, ry = y;
-  int rx = x + col + 20;
-  ly = W_header(dc, x, ly, "Players");
-  ly = W_toggle  (dc, x, ly, col, "ESP Enabled",   &cfg.esp_enabled);
-  ly = W_checkbox(dc, x, ly, "Box",                &cfg.esp_box, col);
-  ly = W_dropdown(dc, x, ly, col, "Box Style",     box_style_text());
-  if (click_in(x + col - 170, ly - 28, 170, 22)) cfg.esp_box_style = 1 - cfg.esp_box_style;
-  ly = W_checkbox(dc, x, ly, "Skeleton",           &cfg.esp_skeleton, col);
-  ly = W_checkbox(dc, x, ly, "Skeleton Joint Dots",&cfg.esp_joint_dots, col);
-  ly = W_checkbox(dc, x, ly, "Name",               &cfg.esp_name, col);
-  ly = W_checkbox(dc, x, ly, "Health bar",         &cfg.esp_hp, col);
-  ly = W_dropdown(dc, x, ly, col, "HP Placement",  hp_place_text());
-  if (click_in(x + col - 170, ly - 28, 170, 22)) cfg.esp_hp_place = (cfg.esp_hp_place + 1) % 4;
-  ly = W_checkbox(dc, x, ly, "Distance",           &cfg.esp_distance, col);
-  ly = W_checkbox(dc, x, ly, "Weapon label",       &cfg.esp_weapon, col);
-  ly = W_checkbox(dc, x, ly, "Armor label",        &cfg.esp_armor, col);
-  ly = W_checkbox(dc, x, ly, "Snaplines",          &cfg.esp_snaplines, col);
-  ly = W_checkbox(dc, x, ly, "Hide Dead",          &cfg.esp_hide_dead, col);
-  ly = W_checkbox(dc, x, ly, "Knocked Label",      &cfg.esp_knocked_lbl, col);
+static void page_visuals(HDC dc, int x, int y, int w, int h) {
+  int gap = 14;
+  int col = (w - gap) / 2;
+  int card_pad = 18;
+  int card_pad_y = 16;
 
-  ry = W_header(dc, rx, ry, "Role Filters");
-  ry = W_checkbox(dc, rx, ry, "Show Police",       &cfg.role_show_police, col);
-  ry = W_checkbox(dc, rx, ry, "Show Criminals",    &cfg.role_show_criminal, col);
-  ry = W_checkbox(dc, rx, ry, "Show Civilians",    &cfg.role_show_civilian, col);
-  ry = W_checkbox(dc, rx, ry, "Show Other",        &cfg.role_show_other, col);
-  ry += 6;
-  ry = W_header(dc, rx, ry, "Distances (m)");
-  ry = W_slider(dc, rx, ry, col, "Player Range",   &cfg.esp_range_player, 10, 2000, "");
-  ry = W_slider(dc, rx, ry, col, "Name Range",     &cfg.esp_range_name,   10, 1000, "");
-  ry = W_slider(dc, rx, ry, col, "Weapon/Armor Range", &cfg.esp_range_weapon, 10, 1000, "");
-  ry += 6;
-  ry = W_header(dc, rx, ry, "Health");
-  ry = W_checkbox(dc, rx, ry, "Low-HP Warning",    &cfg.esp_low_hp_warn, col);
-  ry = W_slider(dc, rx, ry, col, "Low-HP Threshold", &cfg.esp_low_hp_th, 1, 99, "%");
+  int c1h = 340;
+  draw_card(dc, x, y, col, c1h);
+  int ix = x + card_pad, iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "PLAYERS ESP");
+  iy = wdg_toggle (dc, ix, iy, col - card_pad*2, "Enable Player ESP", &cfg.esp_enabled);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Box",              &cfg.esp_box);
+  const char* bs[] = { "Full", "Corner" };
+  iy = wdg_dropdown(dc, ix, iy, col - card_pad*2, "Box Style", bs[cfg.esp_box_style%2], &cfg.esp_box_style, 2);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Skeleton",      &cfg.esp_skeleton);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Joint Dots",    &cfg.esp_joint_dots);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Name",          &cfg.esp_name);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Health Bar",    &cfg.esp_hp);
+  const char* hp[] = { "Left", "Right", "Top", "Bottom" };
+  iy = wdg_dropdown(dc, ix, iy, col - card_pad*2, "HP Placement", hp[cfg.esp_hp_place%4], &cfg.esp_hp_place, 4);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Distance",      &cfg.esp_distance);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Snaplines",     &cfg.esp_snaplines);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Hide Dead",     &cfg.esp_hide_dead);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Knocked Label", &cfg.esp_knocked_lbl);
+
+  int c2y = y + c1h + gap;
+  int c2h = h - c1h - gap;
+  draw_card(dc, x, c2y, col, c2h);
+  ix = x + card_pad; iy = c2y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "RADAR");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Enable Radar", &cfg.radar_enabled);
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Size",         &cfg.radar_scale, 50, 150, "%");
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Range",        &cfg.radar_range, 20, 500, "m");
+
+  int rx = x + col + gap;
+  int c3h = 220;
+  draw_card(dc, rx, y, col, c3h);
+  ix = rx + card_pad; iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "ROLE FILTERS");
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Show Police",     &cfg.role_show_police);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Show Criminals",  &cfg.role_show_criminal);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Show Civilians",  &cfg.role_show_civilian);
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Show Other",      &cfg.role_show_other);
+
+  int c4y = y + c3h + gap;
+  int c4h = h - c3h - gap;
+  draw_card(dc, rx, c4y, col, c4h);
+  ix = rx + card_pad; iy = c4y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "DISTANCES & HEALTH");
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Player Range",       &cfg.esp_range_player, 10, 2000, "m");
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Name Range",         &cfg.esp_range_name,   10, 1000, "m");
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Weapon/Armor Range", &cfg.esp_range_weapon, 10, 1000, "m");
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Text Size",          &cfg.esp_text_size, 9, 18, "px");
+  iy = wdg_checkbox(dc, ix, iy, col - card_pad*2, "Text Outline",     &cfg.esp_text_outline);
+  iy = wdg_toggle (dc, ix, iy, col - card_pad*2, "Low-HP Warning",    &cfg.esp_low_hp_warn);
+  iy = wdg_slider (dc, ix, iy, col - card_pad*2, "Low-HP Threshold",  &cfg.esp_low_hp_th, 1, 99, "%");
 }
 
-static void page_screen(HDC dc, int x, int y, int w) {
-  int col = w - 20;
-  int ly = y;
-  ly = W_header(dc, x, ly, "Text & Overlay");
-  ly = W_slider  (dc, x, ly, col, "Text Size",           &cfg.esp_text_size, 9, 18, "px");
-  ly = W_checkbox(dc, x, ly, "Text Outline",             &cfg.esp_text_outline, col);
-  ly = W_checkbox(dc, x, ly, "Performance HUD",          &cfg.perf_hud, col);
-  ly = W_slider  (dc, x, ly, col, "Overlay FPS Limit",   &cfg.overlay_fps, 30, 240, "");
-  ly += 6;
-  ly = W_header(dc, x, ly, "Second Screen");
-  ly = W_checkbox(dc, x, ly, "Route ESP to Second Monitor", &cfg.second_screen, col);
-  ly = W_slider  (dc, x, ly, col, "Monitor Index", &cfg.second_screen_idx, 0, 4, "");
+static void page_world(HDC dc, int x, int y, int w, int h) {
+  int gap = 14;
+  int col = (w - gap) / 2;
+  int card_pad = 18;
+  int card_pad_y = 16;
+
+  int c1h = 300;
+  draw_card(dc, x, y, col, c1h);
+  int ix = x + card_pad, iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "LOOT");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Loot ESP",            &cfg.loot_enabled);
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Fast Loot Reveal",    &cfg.loot_fast_reveal);
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Reveal Speed",        &cfg.loot_reveal_speed, 1, 20, "x");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Fence Cash ESP",      &cfg.fence_cash_esp);
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Minimum Value",       &cfg.loot_min_value, 0, 100000, "$");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Hide Unpriced",       &cfg.loot_hide_unpriced);
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Loot Range",          &cfg.esp_range_loot, 10, 1000, "m");
+
+  int c2y = y + c1h + gap;
+  int c2h = h - c1h - gap;
+  draw_card(dc, x, c2y, col, c2h);
+  ix = x + card_pad; iy = c2y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "HOMESTEADS");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Door ESP",    &cfg.home_doors);
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Safe ESP",    &cfg.home_safes);
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Alarm ESP",   &cfg.home_alarms);
+
+  int rx = x + col + gap;
+  int c3h = 220;
+  draw_card(dc, rx, y, col, c3h);
+  ix = rx + card_pad; iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "VEHICLES & OBJECTS");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Vehicle ESP",       &cfg.world_vehicles);
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Vehicle Range",     &cfg.esp_range_vehicle, 10, 2000, "m");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Container ESP",     &cfg.world_containers);
+
+  int c4y = y + c3h + gap;
+  int c4h = h - c3h - gap;
+  draw_card(dc, rx, c4y, col, c4h);
+  ix = rx + card_pad; iy = c4y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "PLAYER LIST");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Show Player List", &cfg.player_list);
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Show Clan Tags",   &cfg.player_list_clan);
+  iy += 8;
+  iy = wdg_card_header(dc, ix, iy, "CROSSHAIR");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Enable Crosshair", &cfg.cross_enabled);
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Size",             &cfg.cross_size, 2, 40, "px");
 }
 
-static void page_items(HDC dc, int x, int y, int w) {
-  int col = w - 20;
-  int ly = y;
-  ly = W_header(dc, x, ly, "Loot");
-  ly = W_toggle  (dc, x, ly, col, "Loot ESP",            &cfg.loot_enabled);
-  ly = W_toggle  (dc, x, ly, col, "Fast Loot Reveal",    &cfg.loot_fast_reveal);
-  ly = W_slider  (dc, x, ly, col, "Reveal Speed",        &cfg.loot_reveal_speed, 1, 20, "x");
-  ly = W_toggle  (dc, x, ly, col, "Fence Cash ESP",      &cfg.fence_cash_esp);
-  ly = W_slider  (dc, x, ly, col, "Minimum Value",       &cfg.loot_min_value, 0, 100000, "$");
-  ly = W_toggle  (dc, x, ly, col, "Hide Unpriced",       &cfg.loot_hide_unpriced);
-  ly = W_slider  (dc, x, ly, col, "Loot Range",          &cfg.esp_range_loot, 10, 1000, "m");
-  ly = W_slider  (dc, x, ly, col, "Vehicle Range",       &cfg.esp_range_vehicle, 10, 2000, "m");
-  ly += 6;
-  ly = W_header(dc, x, ly, "Vehicles & Containers");
-  ly = W_checkbox(dc, x, ly, "Vehicle ESP",              &cfg.world_vehicles, col);
-  ly = W_checkbox(dc, x, ly, "Container ESP",            &cfg.world_containers, col);
-  ly += 6;
-  ly = W_header(dc, x, ly, "Loot Search");
-  ly = W_checkbox(dc, x, ly, "Highlight Matches (gold)", &cfg.loot_search_active, col);
-  draw_text(dc, x, ly, C_TEXT, "Item Name", g_f_body);
-  // text box look
-  int tw_ = col - 110;
-  fill_rect(dc, x + 100, ly - 1, tw_, 22, C_PANEL2);
-  stroke_rect(dc, x + 100, ly - 1, tw_, 22, C_BORDER, 1);
-  draw_text(dc, x + 108, ly + 2, C_TEXT, cfg.loot_search[0] ? cfg.loot_search : "(type a keyword)", g_f_sm);
-  ly += 28;
-  draw_text(dc, x, ly, C_TEXT_DIM, "( keyboard input to the text box is captured when Ctrl+K search dialog is open )", g_f_sm);
-}
+static void page_misc(HDC dc, int x, int y, int w, int h) {
+  int gap = 14;
+  int col = (w - gap) / 2;
+  int card_pad = 18;
+  int card_pad_y = 16;
 
-static void page_widgets(HDC dc, int x, int y, int w) {
-  int col = w - 20;
-  int ly = y;
-  ly = W_header(dc, x, ly, "Radar");
-  ly = W_toggle(dc, x, ly, col, "Radar Enabled",  &cfg.radar_enabled);
-  ly = W_slider(dc, x, ly, col, "Radar Size",     &cfg.radar_scale, 50, 150, "%");
-  ly = W_slider(dc, x, ly, col, "Radar Range",    &cfg.radar_range, 20, 500, "m");
-  ly += 6;
-  ly = W_header(dc, x, ly, "Player List");
-  ly = W_toggle(dc, x, ly, col, "Show Player List",&cfg.player_list);
-  ly = W_toggle(dc, x, ly, col, "Show Clan Tags",  &cfg.player_list_clan);
-  ly += 6;
-  ly = W_header(dc, x, ly, "Preview");
-  ly = W_toggle(dc, x, ly, col, "Mannequin ESP Preview", &cfg.mannequin_preview);
-}
+  int c1h = 240;
+  draw_card(dc, x, y, col, c1h);
+  int ix = x + card_pad, iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "MOVEMENT");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Player Noclip (exp)",  &cfg.noclip);
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Noclip Speed",         &cfg.noclip_speed, 100, 3000, "");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Freecam",              &cfg.freecam);
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Freecam Speed",        &cfg.freecam_speed, 100, 5000, "");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Bhop",                 &cfg.bhop);
 
-static void page_crosshair(HDC dc, int x, int y, int w) {
-  int col = w - 20;
-  int ly = y;
-  ly = W_header(dc, x, ly, "Crosshair");
-  ly = W_toggle(dc, x, ly, col, "Enable Crosshair", &cfg.cross_enabled);
-  ly = W_slider(dc, x, ly, col, "Size", &cfg.cross_size, 2, 40, "px");
-}
+  int c2y = y + c1h + gap;
+  int c2h = h - c1h - gap;
+  draw_card(dc, x, c2y, col, c2h);
+  ix = x + card_pad; iy = c2y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "NATIVE CHEAT FLAGS (RISKY)");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Flip CheatModel",       &cfg.cheatmodel_flip);
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Flip AutoAimIntention", &cfg.autoaim_native);
+  draw_text(dc, ix, iy + 4, C_TEXT_FAINT, "write-stub mode — 1-byte writes", g_f_sm);
 
-static void page_homesteads(HDC dc, int x, int y, int w) {
-  int col = w - 20;
-  int ly = y;
-  ly = W_header(dc, x, ly, "Homesteads");
-  ly = W_toggle(dc, x, ly, col, "Door ESP",     &cfg.home_doors);
-  ly = W_toggle(dc, x, ly, col, "Safe ESP",     &cfg.home_safes);
-  ly = W_toggle(dc, x, ly, col, "Alarm ESP",    &cfg.home_alarms);
-}
-
-static void page_misc(HDC dc, int x, int y, int w) {
-  int col = w / 2 - 10;
-  int ly = y, ry = y;
-  int rx = x + col + 20;
-  ly = W_header(dc, x, ly, "Movement");
-  ly = W_toggle(dc, x, ly, col, "Player Noclip (exp)",  &cfg.noclip);
-  ly = W_slider(dc, x, ly, col, "Noclip Speed",         &cfg.noclip_speed, 100, 3000, "");
-  ly = W_toggle(dc, x, ly, col, "F9 Freecam",           &cfg.freecam);
-  ly = W_slider(dc, x, ly, col, "Freecam Speed",        &cfg.freecam_speed, 100, 5000, "");
-  ly = W_toggle(dc, x, ly, col, "Bhop",                 &cfg.bhop);
-  ly += 6;
-  ly = W_header(dc, x, ly, "Native Cheat Flags (Risky)");
-  ly = W_toggle(dc, x, ly, col, "Flip CheatModel",         &cfg.cheatmodel_flip);
-  ly = W_toggle(dc, x, ly, col, "Flip AutoAimIntention",   &cfg.autoaim_native);
-
-  ry = W_header(dc, rx, ry, "Sky");
-  ry = W_dropdown(dc, rx, ry, col, "Sky Mode", sky_mode_text());
-  if (click_in(rx + col - 170, ry - 28, 170, 22)) cfg.sky_mode = (cfg.sky_mode + 1) % 3;
+  int rx = x + col + gap;
+  int c3h = 260;
+  draw_card(dc, rx, y, col, c3h);
+  ix = rx + card_pad; iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "LOCAL SKY");
+  const char* sm[] = { "Original", "No Sky", "Custom" };
+  iy = wdg_dropdown(dc, ix, iy, col - card_pad*2, "Sky Mode", sm[cfg.sky_mode%3], &cfg.sky_mode, 3);
   if (cfg.sky_mode == SKY_CUSTOM) {
-    ry = W_slider(dc, rx, ry, col, "Brightness",  &cfg.sky_bright_p, 0, 300, "%");
-    ry = W_slider(dc, rx, ry, col, "Horizon",     &cfg.sky_horiz_p, 0, 100, "%");
-    ry = W_slider(dc, rx, ry, col, "Rotation",    &cfg.sky_rot, 0, 360, "°");
-    ry = W_slider(dc, rx, ry, col, "Sun Pitch",   &cfg.sun_pitch, -90, 90, "°");
-    ry = W_slider(dc, rx, ry, col, "Sun Yaw",     &cfg.sun_yaw, 0, 360, "°");
+    iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Brightness", &cfg.sky_bright_p, 0, 300, "%");
+    iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Horizon",    &cfg.sky_horiz_p, 0, 100, "%");
+    iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Rotation",   &cfg.sky_rot, 0, 360, " deg");
+    iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Sun Pitch",  &cfg.sun_pitch, -90, 90, " deg");
   }
-  ry += 6;
-  ry = W_header(dc, rx, ry, "Fog");
-  ry = W_dropdown(dc, rx, ry, col, "Fog Mode", fog_mode_text());
-  if (click_in(rx + col - 170, ry - 28, 170, 22)) cfg.fog_mode = (cfg.fog_mode + 1) % 3;
+
+  int c4y = y + c3h + gap;
+  int c4h = h - c3h - gap;
+  draw_card(dc, rx, c4y, col, c4h);
+  ix = rx + card_pad; iy = c4y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "LOCAL FOG");
+  const char* fm[] = { "Original", "No Fog", "Custom" };
+  iy = wdg_dropdown(dc, ix, iy, col - card_pad*2, "Fog Mode", fm[cfg.fog_mode%3], &cfg.fog_mode, 3);
   if (cfg.fog_mode == FOG_CUSTOM) {
-    ry = W_slider(dc, rx, ry, col, "Density",     &cfg.fog_density_p, 0, 500, "%");
-    ry = W_slider(dc, rx, ry, col, "Start Distance", &cfg.fog_start, 0, 5000, "m");
-    ry = W_slider(dc, rx, ry, col, "Opacity",     &cfg.fog_opacity_p, 0, 100, "%");
+    iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Density",        &cfg.fog_density_p, 0, 500, "%");
+    iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Start Distance", &cfg.fog_start, 0, 5000, "m");
+    iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Opacity",        &cfg.fog_opacity_p, 0, 100, "%");
   }
 }
 
-static void page_config(HDC dc, int x, int y, int w) {
-  int col = w / 2 - 10;
-  int ly = y, ry = y;
-  int rx = x + col + 20;
-  ly = W_header(dc, x, ly, "Shortcuts");
-  ly = W_keybind(dc, x, ly, col, "Menu Toggle",  cfg.key_menu);
-  ly = W_keybind(dc, x, ly, col, "Freecam",      cfg.key_freecam);
-  ly = W_keybind(dc, x, ly, col, "Exit",         cfg.key_exit);
-  ly += 6;
-  ly = W_header(dc, x, ly, "Mobile Control");
-  ly = W_toggle(dc, x, ly, col, "Local Host",   &cfg.mobile_enabled);
-  ly = W_slider(dc, x, ly, col, "Port",         &cfg.mobile_port, 1024, 65535, "");
-  ly += 6;
-  ly = W_header(dc, x, ly, "Loader");
-  draw_text(dc, x, ly, C_TEXT_DIM, "Binary: UpdateAgent.exe (discreet name)", g_f_sm);
-  draw_text(dc, x, ly + 18, C_TEXT_DIM, "Old loaders auto-rename on next launch", g_f_sm);
+static void page_config(HDC dc, int x, int y, int w, int h) {
+  int gap = 14;
+  int col = (w - gap) / 2;
+  int card_pad = 18;
+  int card_pad_y = 16;
 
-  ry = W_header(dc, rx, ry, "Status");
+  int c1h = 260;
+  draw_card(dc, x, y, col, c1h);
+  int ix = x + card_pad, iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "SHORTCUTS");
+  iy = wdg_keybind(dc, ix, iy, col - card_pad*2, "Menu Toggle",   &cfg.key_menu);
+  iy = wdg_keybind(dc, ix, iy, col - card_pad*2, "Freecam",       &cfg.key_freecam);
+  iy = wdg_keybind(dc, ix, iy, col - card_pad*2, "Exit",          &cfg.key_exit);
+  iy = wdg_keybind(dc, ix, iy, col - card_pad*2, "Aim Key",       &cfg.aim_key);
+
+  int c2y = y + c1h + gap;
+  int c2h = h - c1h - gap;
+  draw_card(dc, x, c2y, col, c2h);
+  ix = x + card_pad; iy = c2y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "OVERLAY");
+  iy = wdg_toggle(dc, ix, iy, col - card_pad*2, "Performance HUD",    &cfg.perf_hud);
+  iy = wdg_slider(dc, ix, iy, col - card_pad*2, "Overlay FPS Limit",  &cfg.overlay_fps, 30, 240, "");
+
+  int rx = x + col + gap;
+  draw_card(dc, rx, y, col, h);
+  ix = rx + card_pad; iy = y + card_pad_y;
+  iy = wdg_card_header(dc, ix, iy, "STATUS");
   char buf[128];
   snprintf(buf, sizeof buf, "driver: %s", g_attached.load() ? "attached" : "not loaded");
-  draw_text(dc, rx, ry, g_attached.load() ? C_CIVIL : C_CRIM, buf, g_f_body);
-  ry += 22;
+  draw_text(dc, ix, iy, g_attached.load() ? C_CIVIL : C_CRIM, buf, g_f_body); iy += 22;
   snprintf(buf, sizeof buf, "pid: %lu", g_pid);
-  draw_text(dc, rx, ry, C_TEXT, buf, g_f_body); ry += 22;
+  draw_text(dc, ix, iy, C_TEXT, buf, g_f_body); iy += 22;
   snprintf(buf, sizeof buf, "base: 0x%llX", (unsigned long long)g_base);
-  draw_text(dc, rx, ry, C_TEXT, buf, g_f_body); ry += 22;
+  draw_text(dc, ix, iy, C_TEXT, buf, g_f_body); iy += 22;
   snprintf(buf, sizeof buf, "BattleModel: 0x%llX", (unsigned long long)g_battle_model);
-  draw_text(dc, rx, ry, C_TEXT, buf, g_f_body); ry += 22;
+  draw_text(dc, ix, iy, C_TEXT, buf, g_f_body); iy += 22;
   snprintf(buf, sizeof buf, "entities: %zu", g_ents.size());
-  draw_text(dc, rx, ry, C_TEXT, buf, g_f_body); ry += 22;
+  draw_text(dc, ix, iy, C_TEXT, buf, g_f_body); iy += 22;
   snprintf(buf, sizeof buf, "fps: %.0f  snap: %.1fms", g_fps.load(), g_snap_ms.load());
-  draw_text(dc, rx, ry, C_TEXT, buf, g_f_body); ry += 22;
+  draw_text(dc, ix, iy, C_TEXT, buf, g_f_body); iy += 28;
+  draw_text(dc, ix, iy, C_TEXT_DIM, "Loader: UpdateAgent.exe", g_f_sm); iy += 16;
+  draw_text(dc, ix, iy, C_TEXT_DIM, "Driver: NaCoreFilter (sharedmem)", g_f_sm); iy += 16;
+  draw_text(dc, ix, iy, C_TEXT_DIM, "Built by Olivia", g_f_sm);
 }
 
 // ============================================================
-// Menu window
+// Menu shell
 // ============================================================
 static void draw_menu(HDC dc) {
   if (!g_menu_open.load()) return;
-  int W = 920, H = 580;
+  int W = 980, H = 620;
   int X = (g_w - W) / 2, Y = (g_h - H) / 2;
-  int SIDE_W = 220;
+  int SIDE_W = 240;
+  int pad = 16;
 
-  fill_rect(dc, X, Y, W, H, C_BG);
-  stroke_rect(dc, X, Y, W, H, C_BORDER, 1);
+  // soft shadow
+  rr_fill(dc, X + 4, Y + 8, W, H, 18, RGB(2,4,8));
+  rr_fill(dc, X + 2, Y + 4, W, H, 18, RGB(4,6,10));
+  // base
+  rr_fill(dc, X, Y, W, H, 18, C_BG);
+  rr_stroke(dc, X, Y, W, H, 18, C_BORDER, 1);
 
-  // sidebar
-  draw_sidebar(dc, X, Y, SIDE_W, H);
+  // sidebar panel inset
+  draw_sidebar(dc, X + pad, Y + pad, SIDE_W, H - pad*2);
 
-  // content
-  int cx = X + SIDE_W + 24;
-  int cy = Y + 24;
-  int cw = W - SIDE_W - 48;
-  // breadcrumb
-  const char* crumbs[] = {
-    "Weaponry",
-    "Visuals / Players", "Visuals / Screen", "Visuals / Items",
-    "Visuals / Widgets", "Visuals / Crosshair", "Visuals / Homesteads",
-    "Miscellaneous", "Configuration"
+  // content area
+  int cx = X + SIDE_W + pad * 2;
+  int cy = Y + pad;
+  int cw = W - SIDE_W - pad * 3;
+  int ch = H - pad * 2;
+
+  // content header
+  const char* titles[] = { "Weaponry", "Visuals", "World", "Miscellaneous", "Configuration" };
+  const char* subs[]   = {
+    "Aim, targeting, weapon control",
+    "ESP, radar, overlay distances",
+    "Loot, vehicles, homesteads",
+    "Movement, world mods, native flags",
+    "Shortcuts, driver status, overlay",
   };
-  draw_text(dc, cx, cy, C_NEON, crumbs[g_page], g_f_tab);
-  draw_line(dc, cx, cy + 26, X + W - 24, cy + 26, C_DIV, 1);
-  int by = cy + 42;
+  draw_text(dc, cx + 4, cy + 4,  C_TEXT, titles[g_page], g_f_title);
+  draw_text(dc, cx + 4, cy + 38, C_TEXT_DIM, subs[g_page], g_f_sm);
 
+  int by = cy + 72;
+  int bh = ch - 72;
   switch (g_page) {
-    case PG_WEAPONRY:        page_weaponry(dc, cx, by, cw); break;
-    case PG_VIS_PLAYERS:     page_players(dc, cx, by, cw); break;
-    case PG_VIS_SCREEN:      page_screen(dc, cx, by, cw); break;
-    case PG_VIS_ITEMS:       page_items(dc, cx, by, cw); break;
-    case PG_VIS_WIDGETS:     page_widgets(dc, cx, by, cw); break;
-    case PG_VIS_CROSSHAIR:   page_crosshair(dc, cx, by, cw); break;
-    case PG_VIS_HOMESTEADS:  page_homesteads(dc, cx, by, cw); break;
-    case PG_MISC:            page_misc(dc, cx, by, cw); break;
-    case PG_CONFIG:          page_config(dc, cx, by, cw); break;
+    case PG_WEAPONRY: page_weaponry(dc, cx, by, cw, bh); break;
+    case PG_VISUALS:  page_visuals (dc, cx, by, cw, bh); break;
+    case PG_WORLD:    page_world   (dc, cx, by, cw, bh); break;
+    case PG_MISC:     page_misc    (dc, cx, by, cw, bh); break;
+    case PG_CONFIG:   page_config  (dc, cx, by, cw, bh); break;
   }
 
-  // Preview mannequin floating outside right edge
-  if (cfg.mannequin_preview && g_page == PG_WEAPONRY) {
-    draw_mannequin_preview(dc, X + W + 20, Y + 40);
+  // Rebind modal overlay
+  if (g_rebind_target) {
+    rr_fill(dc, X, Y, W, H, 18, RGB(0,0,0)); // dim
+    rr_fill(dc, X, Y, W, H, 18, RGB(0,0,0));
+    int mw = 380, mh = 140;
+    int mx = X + (W - mw) / 2, my = Y + (H - mh) / 2;
+    rr_fill(dc, mx, my, mw, mh, 12, C_CARD);
+    rr_stroke(dc, mx, my, mw, mh, 12, C_NEON, 2);
+    draw_text(dc, mx + 20, my + 20, C_NEON, "Rebind key", g_f_title);
+    char b[80]; snprintf(b, sizeof b, "Press any key for %s", g_rebind_label);
+    draw_text(dc, mx + 20, my + 60, C_TEXT, b, g_f_body);
+    draw_text(dc, mx + 20, my + 100, C_TEXT_DIM, "Esc to cancel", g_f_sm);
+    if (khold(VK_ESCAPE)) { g_rebind_target = nullptr; g_rebind_label[0] = 0; }
   }
-
-  // Footer hint
-  char hint[80]; snprintf(hint, sizeof hint, "Menu: %s   |   Exit: %s", key_name(cfg.key_menu), key_name(cfg.key_exit));
-  int hw = text_w(dc, hint, g_f_sm);
-  draw_text(dc, X + W - hw - 16, Y + H + 10, C_TEXT_DIM, hint, g_f_sm);
 }
 
 // ============================================================
-// Overlay scene (non-menu)
+// In-game overlay (non-menu)
 // ============================================================
 static COLORREF role_color(int r, bool knocked) {
   if (knocked) return C_WARN;
@@ -962,7 +1045,7 @@ static COLORREF role_color(int r, bool knocked) {
 }
 static void draw_aim_fov(HDC dc) {
   if (!cfg.aim_enabled || !cfg.aim_fov_circle) return;
-  draw_circle(dc, g_w/2, g_h/2, cfg.aim_radius, C_NEON);
+  draw_circle(dc, g_w/2, g_h/2, cfg.aim_radius, C_NEON, 1);
 }
 static void draw_esp(HDC dc) {
   if (!cfg.esp_enabled || !g_battle_model) return;
@@ -1023,10 +1106,10 @@ static void draw_radar(HDC dc) {
   if (!cfg.radar_enabled) return;
   int sz = (int)(220 * (float)cfg.radar_scale / 100.f);
   int ox = g_w - sz - 30, oy = 30;
-  fill_rect(dc, ox, oy, sz, sz, RGB(10,14,22));
-  stroke_rect(dc, ox, oy, sz, sz, C_NEON_DARK, 1);
-  draw_line(dc, ox+sz/2, oy, ox+sz/2, oy+sz, C_DIV);
-  draw_line(dc, ox, oy+sz/2, ox+sz, oy+sz/2, C_DIV);
+  rr_fill(dc, ox, oy, sz, sz, 10, RGB(10,14,22));
+  rr_stroke(dc, ox, oy, sz, sz, 10, C_NEON_DARK, 1);
+  draw_line(dc, ox+sz/2, oy, ox+sz/2, oy+sz, C_BORDER_DIM);
+  draw_line(dc, ox, oy+sz/2, ox+sz, oy+sz/2, C_BORDER_DIM);
   float y = g_view.yaw * 0.0174533f;
   float cosy = cosf(-y), siny = sinf(-y);
   float scale = sz * 0.5f / (float)cfg.radar_range;
@@ -1039,22 +1122,22 @@ static void draw_radar(HDC dc) {
     int px = ox + sz/2 + (int)(rx*scale);
     int py = oy + sz/2 - (int)(rz*scale);
     if (px<ox||px>ox+sz||py<oy||py>oy+sz) continue;
-    fill_rect(dc, px-2, py-2, 4, 4, role_color(e.role, e.knocked));
+    fill_circle(dc, px, py, 3, role_color(e.role, e.knocked));
   }
-  fill_rect(dc, ox+sz/2-2, oy+sz/2-2, 4, 4, C_TEXT);
+  fill_circle(dc, ox+sz/2, oy+sz/2, 3, C_TEXT);
 }
 static void draw_player_list(HDC dc) {
   if (!cfg.player_list) return;
   int px = g_w - 280, py = 280, pw = 250, ph = 400;
-  fill_rect(dc, px, py, pw, ph, C_PANEL);
-  stroke_rect(dc, px, py, pw, ph, C_BORDER, 1);
-  draw_text(dc, px + 10, py + 8, C_NEON, "Players", g_f_body);
-  int ly = py + 32;
+  rr_fill(dc, px, py, pw, ph, 10, C_CARD);
+  rr_stroke(dc, px, py, pw, ph, 10, C_BORDER, 1);
+  draw_text(dc, px + 14, py + 10, C_NEON, "PLAYERS", g_f_sect);
+  int ly = py + 36;
   for (auto& e : g_ents) {
     if (!e.valid) continue;
-    char buf[80]; snprintf(buf, sizeof buf, "%d hp  %s", e.hp,
+    char buf[80]; snprintf(buf, sizeof buf, "%3d hp  %s", e.hp,
                            e.role == RK_POLICE ? "COP" : e.role == RK_CRIMINAL ? "ROB" : e.role == RK_CIVILIAN ? "CIV" : "???");
-    draw_text(dc, px + 10, ly, role_color(e.role, false), buf, g_f_sm);
+    draw_text(dc, px + 14, ly, role_color(e.role, false), buf, g_f_sm);
     ly += 16;
     if (ly > py + ph - 12) break;
   }
@@ -1068,9 +1151,11 @@ static void draw_crosshair(HDC dc) {
 static void draw_perf(HDC dc) {
   if (!cfg.perf_hud) return;
   char buf[128];
-  snprintf(buf, sizeof buf, "fps %.0f | snap %.1fms | %dx%d | ents %zu",
-           g_fps.load(), g_snap_ms.load(), g_w, g_h, g_ents.size());
-  draw_text(dc, 20, g_h - 26, C_NEON, buf, g_f_sm);
+  snprintf(buf, sizeof buf, "FPS %.0f  SNAP %.1fms  ENT %zu", g_fps.load(), g_snap_ms.load(), g_ents.size());
+  int tw = text_w(dc, buf, g_f_sm);
+  rr_fill(dc, g_w - tw - 30, g_h - 36, tw + 20, 24, 10, C_CARD);
+  rr_stroke(dc, g_w - tw - 30, g_h - 36, tw + 20, 24, 10, C_BORDER_DIM, 1);
+  draw_text(dc, g_w - tw - 20, g_h - 32, C_NEON, buf, g_f_sm);
 }
 
 static void render_scene(HDC dc) {
@@ -1082,10 +1167,11 @@ static void render_scene(HDC dc) {
   draw_crosshair(dc);
   draw_perf(dc);
   draw_menu(dc);
+  draw_gadget(dc);
 }
 
 // ============================================================
-// Window / input
+// Win32 / loop
 // ============================================================
 static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
@@ -1110,10 +1196,12 @@ static bool overlay_init() {
   g_memBmp = CreateCompatibleBitmap(dc, g_w, g_h);
   SelectObject(g_memDC, g_memBmp);
   ReleaseDC(g_hwnd, dc);
-  g_f_title = CreateFontA(24,0,0,0,FW_BOLD,  0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
-  g_f_tab   = CreateFontA(15,0,0,0,FW_SEMIBOLD,0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
+  g_f_brand = CreateFontA(28,0,0,0,FW_BOLD,  0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
+  g_f_title = CreateFontA(22,0,0,0,FW_SEMIBOLD,0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
+  g_f_sect  = CreateFontA(13,0,0,0,FW_BOLD,  0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
   g_f_body  = CreateFontA(14,0,0,0,FW_NORMAL,0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
   g_f_sm    = CreateFontA(12,0,0,0,FW_NORMAL,0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
+  g_f_key   = CreateFontA(13,0,0,0,FW_SEMIBOLD,0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
   g_view.w = g_w; g_view.h = g_h;
   return true;
 }
@@ -1124,22 +1212,24 @@ static void overlay_present() {
   ReleaseDC(g_hwnd, dc);
 }
 static void update_focus_and_clickthrough() {
+  // interactive whenever menu open, rebinding, or near the gadget
   bool open = g_menu_open.load();
-  if (open != g_last_menu_state) {
-    LONG ex = GetWindowLongW(g_hwnd, GWL_EXSTYLE);
-    if (open) {
-      // grab focus so we get mouse immediately
-      ex = (ex & ~WS_EX_TRANSPARENT) & ~WS_EX_NOACTIVATE;
-      SetWindowLongW(g_hwnd, GWL_EXSTYLE, ex);
-      SetForegroundWindow(g_hwnd);
-      SetFocus(g_hwnd);
-      ShowCursor(TRUE);
-    } else {
-      ex = (ex | WS_EX_TRANSPARENT) | WS_EX_NOACTIVATE;
-      SetWindowLongW(g_hwnd, GWL_EXSTYLE, ex);
-      ShowCursor(FALSE);
-    }
-    g_last_menu_state = open;
+  bool near_gadget = false;
+  if (g_gadget_x > 0) {
+    int r = 28;
+    int dx = g_mouse.x - g_gadget_x, dy = g_mouse.y - g_gadget_y;
+    near_gadget = (dx*dx + dy*dy) <= r*r;
+  }
+  bool interactive = open || g_rebind_target != nullptr || near_gadget || g_drag_gadget;
+  LONG ex = GetWindowLongW(g_hwnd, GWL_EXSTYLE);
+  LONG want = ex;
+  if (interactive) want = (ex & ~WS_EX_TRANSPARENT) & ~WS_EX_NOACTIVATE;
+  else             want = (ex |  WS_EX_TRANSPARENT) |  WS_EX_NOACTIVATE;
+  if (want != ex) SetWindowLongW(g_hwnd, GWL_EXSTYLE, want);
+  if (interactive != g_last_menu_state) {
+    if (interactive) { SetForegroundWindow(g_hwnd); SetFocus(g_hwnd); ShowCursor(TRUE); }
+    else { ShowCursor(FALSE); }
+    g_last_menu_state = interactive;
   }
 }
 static void poll_mouse() {
@@ -1149,13 +1239,15 @@ static void poll_mouse() {
   g_mclick = (g_mdown && !g_mprev);
 }
 static void poll_hotkeys() {
-  static bool prev_menu = false, prev_exit = false, prev_freec = false;
+  static bool prev_menu=false, prev_exit=false, prev_freec=false;
   bool cur_menu  = khold(cfg.key_menu);
   bool cur_exit  = khold(cfg.key_exit);
   bool cur_freec = khold(cfg.key_freecam);
-  if (cur_menu  && !prev_menu)  g_menu_open = !g_menu_open.load();
-  if (cur_exit  && !prev_exit)  g_run = false;
-  if (cur_freec && !prev_freec) cfg.freecam = !cfg.freecam;
+  if (!g_rebind_target) {
+    if (cur_menu  && !prev_menu)  g_menu_open = !g_menu_open.load();
+    if (cur_exit  && !prev_exit)  g_run = false;
+    if (cur_freec && !prev_freec) cfg.freecam = !cfg.freecam;
+  }
   prev_menu = cur_menu; prev_exit = cur_exit; prev_freec = cur_freec;
 }
 static void attach_loop() {
@@ -1182,6 +1274,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     }
     poll_mouse();
     poll_hotkeys();
+    poll_rebind();
     update_focus_and_clickthrough();
     overlay_present();
     int fps = cfg.overlay_fps < 30 ? 30 : (cfg.overlay_fps > 240 ? 240 : cfg.overlay_fps);
@@ -1193,7 +1286,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   if (att.joinable()) att.join();
   NaClose();
   DeleteObject(g_memBmp); DeleteDC(g_memDC);
-  DeleteObject(g_f_title); DeleteObject(g_f_tab); DeleteObject(g_f_body); DeleteObject(g_f_sm);
+  DeleteObject(g_f_brand); DeleteObject(g_f_title); DeleteObject(g_f_sect);
+  DeleteObject(g_f_body);  DeleteObject(g_f_sm); DeleteObject(g_f_key);
   DestroyWindow(g_hwnd);
   return 0;
 }
