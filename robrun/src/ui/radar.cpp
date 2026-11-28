@@ -1,5 +1,6 @@
 #include "ui/radar.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace rr {

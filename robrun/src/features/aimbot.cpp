@@ -162,7 +162,7 @@ void RunAimbot(const World& world, const Settings& settings, const Process& proc
     // Sticky: keep last frame's target while it is still inside the cone.
     if (aim.sticky_target && state.locked != 0 && best != nullptr && best->base != state.locked) {
         const Entity* held = world.FindByBase(state.locked);
-        if (held != nullptr && Eligible(world, settings, *held)) {
+        if (held != nullptr && Eligible(world, settings, state, *held)) {
             const Vec3 point = AimPoint(settings, *held);
             if (mode == FovMode::ScreenPixels) {
                 Vec2 screen{};

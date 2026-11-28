@@ -109,6 +109,8 @@ static std::string StateJson(MobileStatus* st) {
     return std::string(buf);
 }
 
+}  // namespace
+
 // ---- server thread ---------------------------------------------------------
 
 void MobileServer::ThreadFunc(MobileServer* self, MobileStatus* status, int port) {
@@ -208,8 +210,6 @@ void MobileServer::ThreadFunc(MobileServer* self, MobileStatus* status, int port
     WSACleanup();
     self->running_.store(false);
 }
-
-}  // namespace
 
 bool MobileServer::Start(int port, MobileStatus& status, std::string& error) {
     if (running_.load()) {
