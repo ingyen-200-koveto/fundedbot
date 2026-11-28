@@ -37,7 +37,8 @@ target_compile_definitions(imgui PUBLIC
 )
 target_link_libraries(imgui PUBLIC d3d11 dxgi d3dcompiler)
 
-add_executable(robrun_ext
+# Everything both builds share: config, maths, memory access, features, menu.
+add_library(robrun_core STATIC
   src/core/json_lite.cpp
   src/core/offsets.cpp
   src/core/settings.cpp
@@ -49,16 +50,41 @@ add_executable(robrun_ext
   src/features/aimbot.cpp
   src/features/movement.cpp
   src/features/loot.cpp
-  src/ui/overlay.cpp
   src/ui/menu.cpp
-  src/main.cpp
 )
-
-target_include_directories(robrun_ext PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(robrun_ext PRIVATE imgui d3d11 dxgi dwmapi)
-target_compile_definitions(robrun_ext PRIVATE
+target_include_directories(robrun_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(robrun_core PUBLIC imgui)
+target_compile_definitions(robrun_core PUBLIC
   NOMINMAX
   WIN32_LEAN_AND_MEAN
   _CRT_SECURE_NO_WARNINGS
+  _WIN32_WINNT=0x0A00
 )
+target_compile_options(robrun_core PRIVATE /W4 /permissive- /MP)
+
+# External build: its own transparent window, read handle, nothing injected.
+add_executable(robrun_ext
+  src/ui/overlay.cpp
+  src/main.cpp
+)
+target_link_libraries(robrun_ext PRIVATE robrun_core d3d11 dxgi dwmapi)
 target_compile_options(robrun_ext PRIVATE /W4 /permissive- /MP)
+
+# Internal build: the menu is drawn inside the game's own swapchain.
+add_library(robrun_int SHARED
+  src/ui/present_hook.cpp
+  src/internal_main.cpp
+)
+target_link_libraries(robrun_int PRIVATE robrun_core d3d11 dxgi)
+target_compile_options(robrun_int PRIVATE /W4 /permissive- /MP)
+set_target_properties(robrun_int PROPERTIES PREFIX "")
+
+# LoadLibrary loader for the internal build. Standalone on purpose.
+add_executable(robrun_inject src/inject_main.cpp)
+target_compile_definitions(robrun_inject PRIVATE
+  NOMINMAX
+  WIN32_LEAN_AND_MEAN
+  _CRT_SECURE_NO_WARNINGS
+  _WIN32_WINNT=0x0A00
+)
+target_compile_options(robrun_inject PRIVATE /W4 /permissive- /MP)

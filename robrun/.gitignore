@@ -1,10 +1,15 @@
 build/
+build-mingw/
+third_party/
 *.o
 *.obj
 *.exe
+*.dll
+*.a
 *.pdb
 *.ilk
 settings.json
 offsets.json
+robrun_int.log
 .vs/
 out/

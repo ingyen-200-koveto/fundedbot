@@ -1,9 +1,10 @@
 #include "platform/process.hpp"
 
-#include <TlHelp32.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <cwctype>
 #include <vector>
 
@@ -26,6 +27,32 @@ bool EqualsNoCase(const std::wstring& a, const std::wstring& b) {
     return true;
 }
 
+// True when [addr, addr + size) sits in one committed region this process may
+// touch. Used only by the in-process path, where there is no kernel check.
+bool RegionAllows(std::uintptr_t addr, std::size_t size, bool for_write,
+                  MEMORY_BASIC_INFORMATION& mbi) {
+    if (VirtualQuery(reinterpret_cast<LPCVOID>(addr), &mbi, sizeof(mbi)) != sizeof(mbi)) {
+        return false;
+    }
+    if (mbi.State != MEM_COMMIT) {
+        return false;
+    }
+    if ((mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) {
+        return false;
+    }
+    const std::uintptr_t region = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress);
+    if (addr < region || size > mbi.RegionSize - (addr - region)) {
+        return false;
+    }
+    if (!for_write) {
+        constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                                    PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                                    PAGE_EXECUTE_WRITECOPY;
+        return (mbi.Protect & kReadable) != 0;
+    }
+    return true;
+}
+
 }  // namespace
 
 bool PlausiblePointer(std::uintptr_t p) { return p >= kUserMin && p <= kUserMax; }
@@ -44,6 +71,21 @@ std::wstring Widen(const std::string& s) {
     return out;
 }
 
+std::string Narrow(const std::wstring& s) {
+    if (s.empty()) {
+        return {};
+    }
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()),
+                                           nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) {
+        return {};
+    }
+    std::string out(static_cast<std::size_t>(needed), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), needed,
+                        nullptr, nullptr);
+    return out;
+}
+
 Process::~Process() { Detach(); }
 
 void Process::Detach() {
@@ -55,6 +97,7 @@ void Process::Detach() {
     base_ = 0;
     image_size_ = 0;
     writable_ = false;
+    internal_ = false;
     image_name_.clear();
 }
 
@@ -145,7 +188,50 @@ bool Process::Attach(const std::string& image_name, bool writable, std::string& 
     return true;
 }
 
+bool Process::AttachSelf(bool writable, std::string& error) {
+    Detach();
+    HMODULE module = GetModuleHandleW(nullptr);
+    if (module == nullptr) {
+        error = "GetModuleHandleW(nullptr) failed: " + std::to_string(GetLastError());
+        return false;
+    }
+    const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(module);
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(module);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+        error = "main module has no DOS signature";
+        return false;
+    }
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) {
+        error = "main module has no NT signature";
+        return false;
+    }
+    if (nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64) {
+        error = "main module is not x64";
+        return false;
+    }
+
+    wchar_t path[MAX_PATH] = {};
+    std::string name = "unknown";
+    if (GetModuleFileNameW(module, path, MAX_PATH) != 0) {
+        const std::wstring full(path);
+        const std::size_t slash = full.find_last_of(L"\\/");
+        name = Narrow(slash == std::wstring::npos ? full : full.substr(slash + 1));
+    }
+
+    base_ = base;
+    image_size_ = nt->OptionalHeader.SizeOfImage;
+    pid_ = GetCurrentProcessId();
+    writable_ = writable;
+    internal_ = true;
+    image_name_ = name;
+    return true;
+}
+
 bool Process::Alive() const {
+    if (internal_) {
+        return true;
+    }
     if (handle_ == nullptr) {
         return false;
     }
@@ -171,10 +257,21 @@ bool Process::InImage(std::uintptr_t addr, std::size_t size) const {
 }
 
 bool Process::ReadRaw(std::uintptr_t addr, void* dst, std::size_t size) const {
-    if (handle_ == nullptr || dst == nullptr || size == 0) {
+    if (dst == nullptr || size == 0) {
         return false;
     }
     if (!PlausiblePointer(addr) || !PlausiblePointer(addr + size - 1)) {
+        return false;
+    }
+    if (internal_) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!RegionAllows(addr, size, false, mbi)) {
+            return false;
+        }
+        std::memcpy(dst, reinterpret_cast<const void*>(addr), size);
+        return true;
+    }
+    if (handle_ == nullptr) {
         return false;
     }
     SIZE_T moved = 0;
@@ -185,10 +282,32 @@ bool Process::ReadRaw(std::uintptr_t addr, void* dst, std::size_t size) const {
 }
 
 bool Process::WriteRaw(std::uintptr_t addr, const void* src, std::size_t size) const {
-    if (handle_ == nullptr || !writable_ || src == nullptr || size == 0) {
+    if (!writable_ || src == nullptr || size == 0) {
         return false;
     }
     if (!PlausiblePointer(addr) || !PlausiblePointer(addr + size - 1)) {
+        return false;
+    }
+    if (internal_) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!RegionAllows(addr, size, true, mbi)) {
+            return false;
+        }
+        constexpr DWORD kWritable = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE |
+                                    PAGE_EXECUTE_WRITECOPY;
+        DWORD previous = 0;
+        const bool needs_unprotect = (mbi.Protect & kWritable) == 0;
+        if (needs_unprotect &&
+            VirtualProtect(reinterpret_cast<LPVOID>(addr), size, PAGE_READWRITE, &previous) == 0) {
+            return false;
+        }
+        std::memcpy(reinterpret_cast<void*>(addr), src, size);
+        if (needs_unprotect) {
+            VirtualProtect(reinterpret_cast<LPVOID>(addr), size, previous, &previous);
+        }
+        return true;
+    }
+    if (handle_ == nullptr) {
         return false;
     }
     SIZE_T moved = 0;

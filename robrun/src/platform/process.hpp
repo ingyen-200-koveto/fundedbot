@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Windows.h>
+#include <windows.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +14,7 @@ namespace rr {
 bool PlausiblePointer(std::uintptr_t p);
 
 std::wstring Widen(const std::string& s);
+std::string Narrow(const std::wstring& s);
 
 class Process {
 public:
@@ -23,9 +24,15 @@ public:
     ~Process();
 
     bool Attach(const std::string& image_name, bool writable, std::string& error);
+
+    // In-process mode for the injected build: no handle, no WriteProcessMemory,
+    // reads and writes go straight through memcpy after a VirtualQuery check.
+    bool AttachSelf(bool writable, std::string& error);
+
     void Detach();
 
-    bool Attached() const { return handle_ != nullptr; }
+    bool Attached() const { return handle_ != nullptr || internal_; }
+    bool Internal() const { return internal_; }
     bool Alive() const;
     bool Writable() const { return writable_; }
     DWORD Pid() const { return pid_; }
@@ -72,6 +79,7 @@ private:
     std::uintptr_t base_ = 0;
     std::size_t image_size_ = 0;
     bool writable_ = false;
+    bool internal_ = false;
     std::string image_name_;
 };
 
