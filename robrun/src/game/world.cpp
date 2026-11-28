@@ -158,6 +158,14 @@ void World::BuildCapabilities(const Process& process) {
     if (!process.Writable()) {
         PushStatus("handle: opened read-only - noclip, instant loot and range override are off");
     }
+    // extended caps
+    c.roles = t.ent_role.known();
+    c.knocked = t.ent_is_knocked.known();
+    c.armor_field = t.ent_armor.known();
+    c.weapons = t.ent_weapon_name.known();
+    c.vehicles = t.vehicle_class_id.known();
+    c.fence_cash = t.fence_cash_class_id.known();
+    c.loot_value = t.ent_loot_value.known();
     caps_ = c;
 }
 
@@ -277,6 +285,50 @@ bool World::ReadEntity(const Process& process, const Settings& settings, std::ui
             }
         } else {
             process.ReadString(name_addr, 48, out.name);
+        }
+    }
+
+    // --- extended fields (gated on caps) ---
+    if (caps_.roles) {
+        std::int32_t role = -1;
+        if (ReadFieldI32(process, base, t.ent_role, role)) {
+            out.role = role;
+        }
+    }
+    if (caps_.knocked) {
+        std::uint8_t kn = 0;
+        if (ReadFieldByte(process, base, t.ent_is_knocked, kn)) {
+            out.is_knocked = kn != 0;
+        }
+        ReadFieldFloat(process, base, t.ent_knockout_timer, out.knockout_timer);
+    }
+    if (caps_.armor_field) {
+        ReadFieldFloat(process, base, t.ent_armor, out.armor);
+    }
+    if (caps_.weapons) {
+        std::uint64_t woff = 0;
+        if (FieldOf(t.ent_weapon_name, woff)) {
+            const std::uintptr_t waddr = base + static_cast<std::uintptr_t>(woff);
+            if (t.name_is_pointer) {
+                const auto ptr = process.ReadPointer(waddr);
+                if (ptr.has_value()) {
+                    process.ReadString(*ptr, 32, out.weapon_name);
+                }
+            } else {
+                process.ReadString(waddr, 32, out.weapon_name);
+            }
+        }
+    }
+    if (caps_.vehicles && t.vehicle_class_id.known()) {
+        out.is_vehicle = out.class_id == static_cast<std::uint32_t>(t.vehicle_class_id.value);
+    }
+    if (caps_.loot_value) {
+        ReadFieldFloat(process, base, t.ent_loot_value, out.loot_value);
+    }
+    if (caps_.fence_cash && t.fence_cash_class_id.known()) {
+        // fence cash objects have a special class id; loot_value holds the amount
+        if (out.class_id == static_cast<std::uint32_t>(t.fence_cash_class_id.value)) {
+            out.is_loot = true;
         }
     }
 

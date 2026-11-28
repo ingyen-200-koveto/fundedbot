@@ -26,6 +26,14 @@ struct Entity {
     float loot_timer = 0.0f;
     float distance = 0.0f;
     std::string name;
+    // --- extended fields (gated on caps) ---
+    int role = -1;              // -1=unknown 0=police 1=criminal 2=civilian
+    bool is_knocked = false;
+    float knockout_timer = 0.0f;
+    std::string weapon_name;
+    float armor = 0.0f;
+    bool is_vehicle = false;
+    float loot_value = 0.0f;
 };
 
 struct LocalPlayer {
@@ -55,6 +63,14 @@ struct Capability {
     bool move_mode = false;       // move-mode noclip writable
     bool gravity = false;
     bool angles = false;          // angular aim available
+    // --- extended caps ---
+    bool roles = false;
+    bool knocked = false;
+    bool armor_field = false;
+    bool weapons = false;
+    bool vehicles = false;
+    bool fence_cash = false;
+    bool loot_value = false;
 };
 
 class World {

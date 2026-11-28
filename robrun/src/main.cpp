@@ -12,7 +12,9 @@
 #include "platform/input.hpp"
 #include "platform/process.hpp"
 #include "ui/menu.hpp"
+#include "ui/mobile.hpp"
 #include "ui/overlay.hpp"
+#include "ui/radar.hpp"
 
 namespace {
 
@@ -80,6 +82,11 @@ int main() {
     menu.freecam = &freecam_state;
     menu.sky = &sky_state;
 
+    // Mobile HTTP server
+    rr::MobileServer mobile_server;
+    rr::MobileStatus mobile_status;
+    bool mobile_was_enabled = false;
+
     bool menu_open = true;
     overlay.SetInteractive(true, nullptr);
 
@@ -118,6 +125,28 @@ int main() {
             process.Detach();
         }
 
+        // mobile server lifecycle
+        if (settings.misc.mobile_enabled && !mobile_was_enabled) {
+            std::string err;
+            if (mobile_server.Start(settings.misc.mobile_port, mobile_status, err)) {
+                menu.mobile_running = true;
+                menu.mobile_url = mobile_server.GetUrl();
+                std::printf("[mobile] server started: %s\n", menu.mobile_url.c_str());
+            } else {
+                std::printf("[mobile] %s\n", err.c_str());
+            }
+            mobile_was_enabled = true;
+        } else if (!settings.misc.mobile_enabled && mobile_was_enabled) {
+            mobile_server.Stop();
+            menu.mobile_running = false;
+            mobile_was_enabled = false;
+        }
+        if (mobile_server.Running()) {
+            rr::ApplyMobileToggles(settings, mobile_status);
+            rr::UpdateMobileStatus(settings, mobile_status, fps,
+                                   static_cast<int>(world.Entities().size()));
+        }
+
         world.Refresh(process, settings);
         if (world.StatusChanged()) {
             PrintStatus(world);
@@ -141,8 +170,10 @@ int main() {
         if (settings.misc.draw_crosshair) {
             rr::DrawCrosshair(width, height);
         }
+        menu.last_fps = fps;
         rr::DrawWatermark(menu, fps);
         rr::DrawStatusPanel(menu);
+        rr::DrawRadar(world, settings);
         if (menu_open) {
             rr::DrawMenu(menu);
         }
@@ -156,6 +187,17 @@ int main() {
             fps = fps > 0.0f ? (fps * 0.9f + (1.0f / seconds) * 0.1f) : 1.0f / seconds;
         }
         ++run;
+
+        // overlay FPS cap
+        if (settings.misc.overlay_fps > 0) {
+            const float frame_budget_ms = 1000.0f / static_cast<float>(settings.misc.overlay_fps);
+            const float elapsed_ms = std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - last_frame).count();
+            const float sleep_ms = frame_budget_ms - elapsed_ms;
+            if (sleep_ms > 1.0f) {
+                Sleep(static_cast<DWORD>(sleep_ms));
+            }
+        }
     }
 
     // One cleanup path for both the panic key and a normal unload.

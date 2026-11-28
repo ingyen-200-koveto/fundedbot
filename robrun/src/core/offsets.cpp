@@ -82,6 +82,22 @@ const OffsetField kFields[] = {
      "float 0-1 ceiling for fog alpha"},
     {"fog_color", &OffsetTable::fog_color, AddrKind::Rva,
      "first float of the fog colour (R,G,B)"},
+    {"ent_role", &OffsetTable::ent_role, AddrKind::FileOffset,
+     "int32 role enum on the pawn: 0=police 1=criminal 2=civilian; watch it differ between roles"},
+    {"ent_is_knocked", &OffsetTable::ent_is_knocked, AddrKind::FileOffset,
+     "byte flag set when the entity is knocked/downed but not dead"},
+    {"ent_knockout_timer", &OffsetTable::ent_knockout_timer, AddrKind::FileOffset,
+     "float counting down while knocked; use with the scene clock to filter stale state"},
+    {"ent_weapon_name", &OffsetTable::ent_weapon_name, AddrKind::FileOffset,
+     "char[] or char* holding the current weapon name; set layout.name_is_pointer accordingly"},
+    {"ent_armor", &OffsetTable::ent_armor, AddrKind::FileOffset,
+     "float armor / shield value; watch it change on hit"},
+    {"ent_loot_value", &OffsetTable::ent_loot_value, AddrKind::FileOffset,
+     "float or int representing the item's currency value"},
+    {"fence_cash_class_id", &OffsetTable::fence_cash_class_id, AddrKind::Value,
+     "ent_class_id value observed on fence/cash pickup actors"},
+    {"vehicle_class_id", &OffsetTable::vehicle_class_id, AddrKind::Value,
+     "ent_class_id value observed on driveable vehicle actors"},
 };
 
 constexpr std::size_t kFieldCount = sizeof(kFields) / sizeof(kFields[0]);

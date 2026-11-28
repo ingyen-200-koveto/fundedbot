@@ -53,6 +53,9 @@ add_library(robrun_core STATIC
   src/features/freecam.cpp
   src/features/sky.cpp
   src/ui/menu.cpp
+  src/ui/style.cpp
+  src/ui/radar.cpp
+  src/ui/mobile.cpp
 )
 target_include_directories(robrun_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(robrun_core PUBLIC imgui)
@@ -69,7 +72,7 @@ add_executable(robrun_ext
   src/ui/overlay.cpp
   src/main.cpp
 )
-target_link_libraries(robrun_ext PRIVATE robrun_core d3d11 dxgi dwmapi)
+target_link_libraries(robrun_ext PRIVATE robrun_core d3d11 dxgi dwmapi ws2_32)
 target_compile_options(robrun_ext PRIVATE /W4 /permissive- /MP)
 
 # Internal build: the menu is drawn inside the game's own swapchain.
@@ -77,7 +80,7 @@ add_library(robrun_int SHARED
   src/ui/present_hook.cpp
   src/internal_main.cpp
 )
-target_link_libraries(robrun_int PRIVATE robrun_core d3d11 dxgi)
+target_link_libraries(robrun_int PRIVATE robrun_core d3d11 dxgi ws2_32)
 target_compile_options(robrun_int PRIVATE /W4 /permissive- /MP)
 set_target_properties(robrun_int PROPERTIES PREFIX "")
 

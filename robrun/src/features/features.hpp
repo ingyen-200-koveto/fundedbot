@@ -14,7 +14,9 @@ namespace rr {
 struct AimState {
     std::uintptr_t locked = 0;
     bool engaged = false;
+    bool skip_knocked_last_frame = false;
     std::string last_reason;
+    std::string diag_skip_reason;
 };
 
 struct MovementState {

@@ -31,13 +31,13 @@ FLAGS=(
 )
 WARN=(-Wall -Wextra)
 LINK=(-static -static-libgcc -static-libstdc++)
-LIBS=(-ld3d11 -ldxgi -ld3dcompiler -ldwmapi -lgdi32 -luser32 -lole32 -loleaut32 -luuid)
+LIBS=(-ld3d11 -ldxgi -ld3dcompiler -ldwmapi -lgdi32 -luser32 -lole32 -loleaut32 -luuid -lws2_32)
 
 IMGUI_UNITS=(imgui imgui_draw imgui_tables imgui_widgets)
 IMGUI_BACKENDS=(imgui_impl_win32 imgui_impl_dx11)
 SHARED=(core/json_lite core/offsets core/settings math/math platform/process platform/input
         game/world features/esp features/aimbot features/movement features/loot
-        features/freecam features/sky ui/menu)
+        features/freecam features/sky ui/menu ui/style ui/radar ui/mobile)
 
 for unit in "${IMGUI_UNITS[@]}"; do
   echo "cc $unit"

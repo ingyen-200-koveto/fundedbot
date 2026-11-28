@@ -23,6 +23,13 @@ struct MenuContext {
     std::string last_message;
     bool reattach_requested = false;
     bool quit_requested = false;
+    // ui state
+    int active_category = 0;
+    char search_buf[128] = {};
+    bool search_open = false;
+    std::string mobile_url;
+    bool mobile_running = false;
+    float last_fps = 0.0f;
 };
 
 void DrawMenu(MenuContext& ctx);

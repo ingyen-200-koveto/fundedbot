@@ -93,6 +93,18 @@ struct OffsetTable {
     Offset fog_opacity;        // FileOffset float 0-1 max alpha
     Offset fog_color;          // FileOffset first float of fog colour (R,G,B)
 
+    // --- extended entity fields ---------------------------------------------
+    Offset ent_role;           // FileOffset int32: 0=police 1=criminal 2=civilian
+    Offset ent_is_knocked;     // FileOffset bool byte: 1 = knocked
+    Offset ent_knockout_timer; // FileOffset float: seconds remaining in knocked state
+    Offset ent_weapon_name;    // FileOffset char[] or char* current weapon name
+    Offset ent_armor;          // FileOffset float current armor value
+    Offset ent_loot_value;     // FileOffset float display value (currency)
+
+    // --- extended class ids -------------------------------------------------
+    Offset fence_cash_class_id; // AddrKind::Value, matched against ent_class_id
+    Offset vehicle_class_id;    // AddrKind::Value, matched against ent_class_id
+
     // Structural facts about the container, not addresses. Defaults are
     // assumptions and only take effect once the offsets they describe are known.
     bool list_is_array_of_pointers = true;

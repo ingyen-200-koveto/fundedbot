@@ -12,11 +12,16 @@ MatrixLayout LayoutOf(const Settings& s) {
 
 UpAxis AxisOf(const Settings& s) { return s.misc.up_axis == 1 ? UpAxis::Y : UpAxis::Z; }
 
-bool Eligible(const World& world, const Settings& settings, const Entity& e) {
+bool Eligible(const World& world, const Settings& settings, AimState& state, const Entity& e) {
     if (e.is_loot) {
         return false;
     }
     if (settings.aim.dead_check && !e.alive) {
+        return false;
+    }
+    if (settings.aim.skip_knocked && world.Caps().knocked && e.is_knocked) {
+        state.skip_knocked_last_frame = true;
+        state.diag_skip_reason = "knocked: " + (e.name.empty() ? "?" : e.name);
         return false;
     }
     if (!IsHostile(world, e, settings.aim.team_check)) {
@@ -116,8 +121,9 @@ void RunAimbot(const World& world, const Settings& settings, const Process& proc
     Vec2 best_screen{};
     Vec3 best_angles{};
 
+    state.skip_knocked_last_frame = false;
     for (const Entity& e : world.Entities()) {
-        if (!Eligible(world, settings, e)) {
+        if (!Eligible(world, settings, state, e)) {
             continue;
         }
         const Vec3 point = AimPoint(settings, e);

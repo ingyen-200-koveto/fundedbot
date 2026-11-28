@@ -52,6 +52,23 @@ void ApplyRangeOverride(const World& world, const Settings& settings, const Proc
     state.range_active = false;
 }
 
+bool PassesValueFilter(const Entity& e, const LootSettings& loot, bool is_fence_cash) {
+    if (is_fence_cash) {
+        return true;  // cash always shown when fence_cash_esp is on
+    }
+    if (loot.min_loot_value > 0.0f) {
+        if (e.loot_value <= 0.0f && loot.hide_unpriced) {
+            return false;
+        }
+        if (e.loot_value > 0.0f && e.loot_value < loot.min_loot_value) {
+            return false;
+        }
+    } else if (loot.hide_unpriced && e.loot_value <= 0.0f) {
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoot(const World& world, const Settings& settings, const Process& process,
@@ -77,16 +94,36 @@ void RunLoot(const World& world, const Settings& settings, const Process& proces
     const MatrixLayout layout = LayoutOf(settings);
     const Matrix4& vp = world.ViewProjection();
     const ImU32 color = ToColor(loot.color);
+    const ImU32 cash_color = ToColor(loot.fence_cash_color);
+
+    // fast reveal multiplier: how much we reduce the timer per frame
+    // reveal_speed 1 = same as instant (zero), 5 = moderate, 20 = very fast
+    const float reveal_dt = (loot.fast_reveal && can_write_timer)
+        ? (loot.reveal_speed / 20.0f)
+        : 0.0f;
 
     int zeroed = 0;
     for (const Entity& e : world.Entities()) {
         if (!e.is_loot) {
             continue;
         }
+
         const bool in_range =
             !world.Local().valid || loot.max_distance <= 0.0f || e.distance <= loot.max_distance;
 
-        if (loot.instant && can_write_timer && in_range) {
+        // detect fence cash
+        const bool is_fence_cash = caps.fence_cash && t.fence_cash_class_id.known() &&
+                                   e.class_id == static_cast<std::uint32_t>(t.fence_cash_class_id.value);
+
+        // value filter (skip for fence cash)
+        if (caps.loot_value && !is_fence_cash) {
+            if (!PassesValueFilter(e, loot, false)) {
+                continue;
+            }
+        }
+
+        // instant loot (zero timer)
+        if (loot.instant && can_write_timer && in_range && e.loot_timer_valid) {
             const std::uintptr_t addr =
                 e.base + static_cast<std::uintptr_t>(t.ent_loot_timer.value);
             float live = 0.0f;
@@ -95,6 +132,16 @@ void RunLoot(const World& world, const Settings& settings, const Process& proces
                 if (process.Write(addr, zero)) {
                     ++zeroed;
                 }
+            }
+        } else if (loot.fast_reveal && reveal_dt > 0.0f && in_range && e.loot_timer_valid) {
+            // fast reveal: reduce timer by multiplied amount each frame
+            const std::uintptr_t addr =
+                e.base + static_cast<std::uintptr_t>(t.ent_loot_timer.value);
+            float live = 0.0f;
+            if (process.Read(addr, live) && std::isfinite(live) && live > 0.0f) {
+                const float reduced = std::max(0.0f, live - live * reveal_dt);
+                process.Write(addr, reduced);
+                ++zeroed;
             }
         }
 
@@ -105,18 +152,32 @@ void RunLoot(const World& world, const Settings& settings, const Process& proces
         if (!WorldToScreen(vp, layout, e.position, width, height, screen)) {
             continue;
         }
-        draw->AddCircleFilled(ImVec2(screen.x, screen.y), 2.5f, color, 8);
+
+        const ImU32 dot_color = is_fence_cash ? cash_color : color;
+        draw->AddCircleFilled(ImVec2(screen.x, screen.y), 3.0f, dot_color, 8);
+
         if (loot.names) {
-            const char* label = e.name.empty() ? "loot" : e.name.c_str();
-            const ImVec2 size = ImGui::CalcTextSize(label);
+            char label_buf[64];
+            if (is_fence_cash && caps.loot_value && e.loot_value > 0.0f) {
+                std::snprintf(label_buf, sizeof(label_buf), "$%.0f", e.loot_value);
+            } else {
+                const char* base_label = e.name.empty() ? "loot" : e.name.c_str();
+                if (caps.loot_value && e.loot_value > 0.0f) {
+                    std::snprintf(label_buf, sizeof(label_buf), "%s $%.0f", base_label, e.loot_value);
+                } else {
+                    std::snprintf(label_buf, sizeof(label_buf), "%s", base_label);
+                }
+            }
+            const ImVec2 size = ImGui::CalcTextSize(label_buf);
             DrawOutlinedText(draw, ImVec2(screen.x - size.x * 0.5f, screen.y - size.y - 3.0f),
-                             color, label);
+                             dot_color, label_buf);
         }
-        if (loot.names && world.Local().valid) {
-            char buf[48];
-            std::snprintf(buf, sizeof(buf), "%.0f", e.distance);
-            const ImVec2 size = ImGui::CalcTextSize(buf);
-            DrawOutlinedText(draw, ImVec2(screen.x - size.x * 0.5f, screen.y + 3.0f), color, buf);
+        if (world.Local().valid) {
+            char dist_buf[24];
+            std::snprintf(dist_buf, sizeof(dist_buf), "%.0fm", e.distance);
+            const ImVec2 dsz = ImGui::CalcTextSize(dist_buf);
+            DrawOutlinedText(draw, ImVec2(screen.x - dsz.x * 0.5f, screen.y + 3.0f),
+                             IM_COL32(180, 180, 180, 180), dist_buf);
         }
     }
     state.zeroed_last_frame = zeroed;
