@@ -530,16 +530,21 @@ static const char* key_name(int vk) {
 // Widgets (premium)
 // ============================================================
 static int wdg_toggle(HDC dc, int x, int y, int w, const char* label, bool* v) {
-  int kh = 22;
+  int kh = 24;
   if (click_in(x - 4, y - 4, w + 8, kh + 8)) *v = !*v;
-  draw_text(dc, x, y + 2, C_TEXT, label, g_f_body);
-  int bw = 40, bh = 20;
-  int bx = x + w - bw, by = y + 1;
-  rr_fill(dc, bx, by, bw, bh, bh/2, *v ? C_NEON_DARK : RGB(42,48,62));
-  rr_stroke(dc, bx, by, bw, bh, bh/2, *v ? C_NEON : RGB(70,80,96), 1);
-  int kx = *v ? bx + bw - bh + 1 : bx + 1;
-  fill_circle(dc, kx + bh/2 - 1, by + bh/2, bh/2 - 2, C_TEXT);
-  return y + 30;
+  draw_text(dc, x, y + 4, C_TEXT, label, g_f_body);
+  int bw = 46, bh = 22;
+  int bx = x + w - bw, by = y + 2;
+  // shadow
+  rr_fill(dc, bx + 1, by + 1, bw, bh, bh/2, RGB(2,4,8));
+  // track
+  rr_fill(dc, bx, by, bw, bh, bh/2, *v ? C_NEON_DARK : RGB(40,46,58));
+  rr_stroke(dc, bx, by, bw, bh, bh/2, *v ? C_NEON : RGB(66,76,94), 1);
+  // knob
+  int kx = *v ? bx + bw - bh : bx;
+  fill_circle(dc, kx + bh/2, by + bh/2, bh/2 - 3, C_TEXT);
+  if (*v) fill_circle(dc, kx + bh/2, by + bh/2, 3, C_NEON);
+  return y + 32;
 }
 static int wdg_checkbox(HDC dc, int x, int y, int w, const char* label, bool* v) {
   int box = 16;
@@ -586,48 +591,83 @@ static int wdg_dropdown(HDC dc, int x, int y, int w, const char* label, const ch
   return y + 30;
 }
 static int wdg_keybind(HDC dc, int x, int y, int w, const char* label, int* vk) {
-  draw_text(dc, x, y + 2, C_TEXT, label, g_f_body);
+  draw_text(dc, x, y + 4, C_TEXT, label, g_f_body);
   bool is_listening = (g_rebind_target == vk);
   const char* kn = is_listening ? "Press any key..." : key_name(*vk);
-  int kw = text_w(dc, kn, g_f_key) + 20;
-  if (kw < 70) kw = 70;
-  int bx = x + w - kw, by = y - 1, bh = 24;
+  int kw = text_w(dc, kn, g_f_key) + 28;
+  if (kw < 90) kw = 90;
+  int bh = 28;
+  int bx = x + w - kw, by = y;
+  bool hover = point_in(g_mouse, bx, by, kw, bh);
   if (click_in(bx, by, kw, bh)) start_rebind(vk, label);
-  rr_fill(dc, bx, by, kw, bh, 8, is_listening ? C_NEON_DARK : C_CARD_HI);
-  rr_stroke(dc, bx, by, kw, bh, 8, is_listening ? C_NEON : C_BORDER, 1);
-  draw_text(dc, bx + 10, by + 4, is_listening ? C_TEXT : C_NEON, kn, g_f_key);
-  return y + 30;
+  // shadow
+  rr_fill(dc, bx + 1, by + 2, kw, bh, 10, RGB(2,4,8));
+  // body
+  rr_fill(dc, bx, by, kw, bh, 10,
+          is_listening ? C_NEON_DARK : (hover ? C_CARD_HI : C_CARD));
+  // border
+  rr_stroke(dc, bx, by, kw, bh, 10,
+            is_listening ? C_NEON : (hover ? C_NEON : C_BORDER), is_listening ? 2 : 1);
+  // small key icon (dot)
+  fill_circle(dc, bx + 10, by + bh/2, 3, is_listening ? C_TEXT : C_NEON);
+  // label
+  draw_text(dc, bx + 20, by + 7, is_listening ? C_TEXT : C_NEON_HI, kn, g_f_key);
+  return y + bh + 8;
 }
 static int wdg_card_header(HDC dc, int x, int y, const char* title) {
-  draw_text(dc, x, y, C_NEON, title, g_f_sect);
-  return y + 24;
+  // neon dot + title + faint divider
+  fill_circle(dc, x + 4, y + 8, 3, C_NEON);
+  draw_text(dc, x + 14, y, C_NEON, title, g_f_sect);
+  int tw = text_w(dc, title, g_f_sect);
+  draw_line(dc, x + 20 + tw, y + 8, x + 240, y + 8, C_BORDER_DIM, 1);
+  return y + 26;
 }
-// draw a card panel background with shadow + border
+// premium card with soft top highlight + outer shadow
 static void draw_card(HDC dc, int x, int y, int w, int h) {
-  rr_fill(dc, x + 1, y + 2, w, h, 12, RGB(4,6,10)); // subtle shadow
-  rr_fill(dc, x, y, w, h, 12, C_CARD);
-  rr_stroke(dc, x, y, w, h, 12, C_BORDER, 1);
+  // layered shadow
+  rr_fill(dc, x + 2, y + 6, w, h, 14, RGB(0,0,0));
+  rr_fill(dc, x + 1, y + 3, w, h, 14, RGB(4,6,10));
+  // base
+  rr_fill(dc, x, y, w, h, 14, C_CARD);
+  // top highlight band (fake gradient)
+  rr_fill(dc, x + 1, y + 1, w - 2, 20, 13, C_CARD_HI);
+  rr_fill(dc, x + 1, y + 10, w - 2, h - 11, 13, C_CARD);
+  // border
+  rr_stroke(dc, x, y, w, h, 14, C_BORDER, 1);
+  // inner subtle neon ring
+  rr_stroke(dc, x + 1, y + 1, w - 2, h - 2, 13, RGB(18,24,36), 1);
 }
 
 // ============================================================
-// Round menu-toggle gadget (floating, draggable)
+// Round menu-toggle gadget (floating, draggable, premium)
 // ============================================================
 static int   g_gadget_x = -1, g_gadget_y = -1;
 static bool  g_drag_gadget = false;
 static POINT g_drag_off{};
 
 static void draw_gadget(HDC dc) {
-  int r = 22;
-  if (g_gadget_x < 0) { g_gadget_x = 30 + r; g_gadget_y = g_h/2; }
+  int r = 32;
+  if (g_gadget_x < 0) { g_gadget_x = 48; g_gadget_y = g_h/2; }
   int cx = g_gadget_x, cy = g_gadget_y;
-  // soft outer glow
-  draw_circle(dc, cx, cy, r + 6, C_NEON_DARK, 1);
-  draw_circle(dc, cx, cy, r + 3, C_NEON_DARK, 1);
-  // core
-  fill_circle(dc, cx, cy, r, C_CARD);
-  draw_circle(dc, cx, cy, r, C_NEON, 2);
+  bool hover = (g_mouse.x - cx)*(g_mouse.x - cx) + (g_mouse.y - cy)*(g_mouse.y - cy) <= (r+4)*(r+4);
+  // halo (fake glow layers)
+  for (int k = 10; k >= 1; --k) {
+    int alpha_approx = 2 + k;
+    COLORREF c = RGB(alpha_approx, alpha_approx*2, alpha_approx*4);
+    draw_circle(dc, cx, cy, r + k, c, 1);
+  }
+  // ring
+  draw_circle(dc, cx, cy, r + 2, C_NEON_DARK, 2);
+  // main button body
+  fill_circle(dc, cx, cy, r,     hover ? C_CARD_HI : C_CARD);
+  draw_circle(dc, cx, cy, r,     C_NEON, 2);
+  // inner highlight
+  fill_circle(dc, cx, cy - r/3, r/4, RGB(40,60,90));
   // label
-  draw_text(dc, cx - 11, cy - 8, C_NEON, "SW", g_f_body);
+  int tw_ = text_w(dc, "SW", g_f_title);
+  draw_text(dc, cx - tw_/2 + 1, cy - 12, C_NEON_HI, "SW", g_f_title);
+  // open indicator dot
+  if (g_menu_open.load()) fill_circle(dc, cx, cy + r - 6, 3, C_NEON);
   // drag / click
   if (g_mdown && !g_drag_gadget && (g_mouse.x - cx)*(g_mouse.x - cx) + (g_mouse.y - cy)*(g_mouse.y - cy) <= r*r) {
     g_drag_gadget = true;
@@ -637,7 +677,7 @@ static void draw_gadget(HDC dc) {
   if (!g_mdown && g_drag_gadget) {
     g_drag_gadget = false;
     int dx = g_mouse.x - cx, dy = g_mouse.y - cy;
-    if (abs(dx) + abs(dy) < 5) g_menu_open = !g_menu_open.load();
+    if (abs(dx) + abs(dy) < 6) g_menu_open = !g_menu_open.load();
   }
   if (g_drag_gadget) {
     g_gadget_x = g_mouse.x - g_drag_off.x;
@@ -667,28 +707,33 @@ static const SideEntry SIDE[] = {
   { "Configuration", "Keys, driver, loader",         PG_CONFIG   },
 };
 static void draw_sidebar(HDC dc, int x, int y, int w, int h) {
-  rr_fill(dc, x, y, w, h, 12, C_SIDEBAR);
-  // brand block
-  int by = y + 26;
-  draw_text(dc, x + 22, by,      C_NEON, "TripleSW",         g_f_brand);
-  draw_text(dc, x + 22, by + 32, C_TEXT_DIM, "Rob Run",      g_f_sm);
+  rr_fill(dc, x, y, w, h, 14, C_SIDEBAR);
+  rr_stroke(dc, x, y, w, h, 14, C_BORDER_DIM, 1);
+  // brand block — bigger, pill behind logo
+  int by = y + 24;
+  rr_fill(dc, x + 16, by - 4, w - 32, 50, 10, C_CARD);
+  rr_stroke(dc, x + 16, by - 4, w - 32, 50, 10, C_NEON_DARK, 1);
+  fill_circle(dc, x + 32, by + 20, 7, C_NEON);
+  fill_circle(dc, x + 32, by + 20, 3, C_TEXT);
+  draw_text(dc, x + 48, by + 2,  C_TEXT, "TripleSW", g_f_brand);
+  draw_text(dc, x + 48, by + 30, C_TEXT_DIM, "Rob Run External", g_f_sm);
 
   int iy = y + 110;
   for (int i = 0; i < (int)(sizeof(SIDE)/sizeof(SIDE[0])); ++i) {
-    int ih = 54;
+    int ih = 56;
     bool active = g_page == SIDE[i].page;
     bool over = point_in(g_mouse, x + 10, iy, w - 20, ih);
     if (active) rr_fill(dc, x + 10, iy, w - 20, ih, 10, C_SIDE_ACT);
     else if (over) rr_fill(dc, x + 10, iy, w - 20, ih, 10, C_CARD_HI);
     // left indicator
-    if (active) fill_rect(dc, x + 10, iy + 10, 3, ih - 20, C_NEON);
+    if (active) fill_rect(dc, x + 10, iy + 12, 3, ih - 24, C_NEON);
     draw_text(dc, x + 26, iy + 10, active ? C_TEXT : (over ? C_TEXT : C_TEXT_DIM), SIDE[i].label, g_f_body);
     draw_text(dc, x + 26, iy + 30, C_TEXT_FAINT, SIDE[i].sub, g_f_sm);
     if (click_in(x + 10, iy, w - 20, ih)) g_page = SIDE[i].page;
     iy += ih + 6;
   }
 
-  // Status at bottom
+  // Status card at bottom
   int sy = y + h - 94;
   draw_line(dc, x + 20, sy, x + w - 20, sy, C_BORDER_DIM, 1);
   const char* st; COLORREF sc;
