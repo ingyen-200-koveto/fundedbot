@@ -5,6 +5,11 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <psapi.h>
+#include <winternl.h>
+
+// NtQueryInformationProcess prototype (winternl has it but not always with full struct)
+extern "C" NTSTATUS NTAPI NtQueryInformationProcess(
+  HANDLE, PROCESSINFOCLASS, PVOID, ULONG, PULONG);
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -65,6 +70,39 @@ struct Mem {
     return ok;
   }
 
+  // module via PEB — bypasses toolhelp AND psapi hooks.
+  // Reads PEB->ImageBaseAddress directly, then the PE header for SizeOfImage.
+  bool resolve_module_peb() {
+    PROCESS_BASIC_INFORMATION pbi{};
+    ULONG ret = 0;
+    NTSTATUS s = NtQueryInformationProcess(h, ProcessBasicInformation, &pbi, sizeof pbi, &ret);
+    if (s != 0 || !pbi.PebBaseAddress) {
+      fprintf(stderr, "[-] NtQueryInformationProcess -> status=0x%lx\n", s);
+      return false;
+    }
+    uintptr_t peb = (uintptr_t)pbi.PebBaseAddress;
+    uintptr_t imageBase = 0;
+    SIZE_T got = 0;
+    // PEB64: ImageBaseAddress at +0x10
+    if (!ReadProcessMemory(h, (LPCVOID)(peb + 0x10), &imageBase, sizeof imageBase, &got) || !imageBase) {
+      fprintf(stderr, "[-] PEB read failed, GetLastError=%lu\n", GetLastError());
+      return false;
+    }
+    IMAGE_DOS_HEADER dos{};
+    if (!ReadProcessMemory(h, (LPCVOID)imageBase, &dos, sizeof dos, &got) || dos.e_magic != IMAGE_DOS_SIGNATURE) {
+      fprintf(stderr, "[-] DOS header read failed\n");
+      return false;
+    }
+    IMAGE_NT_HEADERS64 nt{};
+    if (!ReadProcessMemory(h, (LPCVOID)(imageBase + dos.e_lfanew), &nt, sizeof nt, &got) || nt.Signature != IMAGE_NT_SIGNATURE) {
+      fprintf(stderr, "[-] NT headers read failed\n");
+      return false;
+    }
+    base = imageBase;
+    msize = nt.OptionalHeader.SizeOfImage;
+    return true;
+  }
+
   // module via psapi — works even when toolhelp module snap is blocked
   bool resolve_module_psapi() {
     HMODULE mods[1024]; DWORD cb = 0;
@@ -113,9 +151,11 @@ struct Mem {
       fprintf(stderr, "[!] user-mode cannot bypass this — a kernel driver is required.\n");
       return false;
     }
+    if (resolve_module_peb())      { fprintf(stderr, "[+] module base via PEB:      0x%llx (size=0x%zx)\n", (unsigned long long)base, msize); return true; }
     if (resolve_module_toolhelp()) { fprintf(stderr, "[+] module base via toolhelp: 0x%llx\n", (unsigned long long)base); return true; }
     if (resolve_module_psapi())    { fprintf(stderr, "[+] module base via psapi:    0x%llx\n", (unsigned long long)base); return true; }
-    fprintf(stderr, "[-] attach: have handle but could not resolve module base\n");
+    fprintf(stderr, "[-] attach: have handle but could not resolve module base (all 3 methods failed)\n");
+    CloseHandle(h); h = nullptr;
     return false;
   }
   bool read(uintptr_t a, void* b, size_t n) const {
