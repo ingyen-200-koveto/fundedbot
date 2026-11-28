@@ -150,13 +150,13 @@ static void write_header(const std::filesystem::path& out,
 int wmain(int argc, wchar_t** argv) {
   SetConsoleTitleW(L"robrun_dump — ollie bench");
   printf("robrun_dump — Built by Olivia — https://discord.gg/ojailbreaks\n");
-  printf("[*] waiting for RobRun-Win64-Shipping.exe ...\n");
+  wprintf(L"[*] waiting for %ls ...\n", kProcess);
 
   for (int i = 0; i < 300; ++i) {
     if (g_mem.attach()) break;
     std::this_thread::sleep_for(std::chrono::seconds(1));
   }
-  if (!g_mem.base) { printf("[-] process not found. launch robrun first.\n"); printf("press enter to exit."); getchar(); return 1; }
+  if (!g_mem.base) { wprintf(L"[-] process %ls not found after 5 min. launch the game and run this again.\n", kProcess); printf("press enter to exit."); getchar(); return 1; }
 
   printf("[+] attached pid=%lu base=0x%llx size=0x%zx\n",
          g_mem.pid, (unsigned long long)g_mem.base, g_mem.msize);
