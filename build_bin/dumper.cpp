@@ -93,12 +93,30 @@ struct Mem {
 
   bool attach(DWORD forced_pid = 0) {
     if (forced_pid) { pid = forced_pid; }
-    else if (!find_pid_toolhelp()) { if (!find_pid_psapi()) return false; }
-    h = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
-    if (!h) h = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!h) return false;
-    if (resolve_module_toolhelp()) return true;
-    return resolve_module_psapi();
+    else if (!find_pid_toolhelp()) { if (!find_pid_psapi()) { fprintf(stderr, "[-] find_pid: both toolhelp and psapi failed\n"); return false; } }
+    fprintf(stderr, "[*] opening process pid=%lu ...\n", pid);
+
+    struct F { DWORD f; const char* n; } flags[] = {
+      { PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, "VM_READ|QUERY_INFO" },
+      { PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION, "VM_READ|QUERY_LIMITED" },
+      { PROCESS_QUERY_INFORMATION, "QUERY_INFO" },
+      { PROCESS_QUERY_LIMITED_INFORMATION, "QUERY_LIMITED" },
+    };
+    for (auto& fl : flags) {
+      h = OpenProcess(fl.f, FALSE, pid);
+      if (h) { fprintf(stderr, "[+] OpenProcess OK with flags: %s\n", fl.n); break; }
+      fprintf(stderr, "[-] OpenProcess %s -> GetLastError = %lu\n", fl.n, GetLastError());
+    }
+    if (!h) {
+      fprintf(stderr, "[!] all OpenProcess attempts blocked.\n");
+      fprintf(stderr, "[!] likely cause: anti-cheat ObRegisterCallbacks filter in the kernel.\n");
+      fprintf(stderr, "[!] user-mode cannot bypass this — a kernel driver is required.\n");
+      return false;
+    }
+    if (resolve_module_toolhelp()) { fprintf(stderr, "[+] module base via toolhelp: 0x%llx\n", (unsigned long long)base); return true; }
+    if (resolve_module_psapi())    { fprintf(stderr, "[+] module base via psapi:    0x%llx\n", (unsigned long long)base); return true; }
+    fprintf(stderr, "[-] attach: have handle but could not resolve module base\n");
+    return false;
   }
   bool read(uintptr_t a, void* b, size_t n) const {
     SIZE_T got = 0; return ReadProcessMemory(h, (LPCVOID)a, b, n, &got);
