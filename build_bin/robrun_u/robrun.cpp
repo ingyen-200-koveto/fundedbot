@@ -154,15 +154,15 @@ static UINT64  g_battle_model = 0;
 // ============================================================
 // Auto-update
 // ============================================================
-static const int kVersion = 5;
+static const int kVersion = 6;
 // Default pointer to version descriptor.
 // File format at this URL (plain text, mutable):
 //   <version_integer>
 //   <https-url-to-new-TripleSW.exe>
-// To change it later, drop a file next to the exe:
-//   triplesw.update   (plain text — single line, the version URL)
+// Override by dropping a plain text file named triplesw.update
+// next to the exe, with just the URL.
 static const wchar_t* kDefaultVersionURL =
-  L"https://gist.githubusercontent.com/ollie-bench/triplesw/raw/version.txt";
+  L"https://gist.githubusercontent.com/ingyen-200-koveto/16646c4f25fd3b73f3b9cbc2838ad558/raw/";
 
 static std::atomic<int>  g_remote_ver{-1};
 static std::atomic<bool> g_updating{false};
