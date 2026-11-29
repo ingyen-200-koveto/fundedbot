@@ -18,6 +18,8 @@
 #include <cstdint>
 #include <sstream>
 #include <mutex>
+#include <cstdarg>
+#include <deque>
 
 #include "sc_client.h"
 #include "offsets.h"
@@ -154,7 +156,7 @@ static UINT64  g_battle_model = 0;
 // ============================================================
 // Auto-update
 // ============================================================
-static const int kVersion = 6;
+static const int kVersion = 7;
 // Default pointer to version descriptor.
 // File format at this URL (plain text, mutable):
 //   <version_integer>
@@ -169,6 +171,40 @@ static std::atomic<bool> g_updating{false};
 static char g_update_status[160] = {};
 static std::mutex g_update_status_mtx;
 static void update_thread(); // fwd decl
+
+// ============================================================
+// Telemetry / Log
+// ============================================================
+static std::deque<std::string> g_log;        // ring buffer, newest at back
+static std::mutex              g_log_mtx;
+static FILE*                   g_log_file = nullptr;
+static constexpr size_t        kLogRing = 500;
+
+static void log_init() {
+  wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH);
+  std::wstring s(p); size_t i = s.find_last_of(L'\\');
+  std::wstring dir = i == std::wstring::npos ? L"." : s.substr(0, i);
+  std::wstring logpath = dir + L"\\TripleSW.log";
+  g_log_file = _wfopen(logpath.c_str(), L"a+");
+  if (g_log_file) fprintf(g_log_file, "\n===== TripleSW session start =====\n");
+}
+static void log_close() { if (g_log_file) { fclose(g_log_file); g_log_file = nullptr; } }
+
+static void LOG(const char* fmt, ...) {
+  char buf[512];
+  SYSTEMTIME st; GetLocalTime(&st);
+  int n = snprintf(buf, sizeof buf, "[%02u:%02u:%02u.%03u] ",
+                   st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+  va_list ap; va_start(ap, fmt);
+  vsnprintf(buf + n, sizeof buf - n, fmt, ap);
+  va_end(ap);
+  std::lock_guard<std::mutex> g(g_log_mtx);
+  g_log.push_back(buf);
+  while (g_log.size() > kLogRing) g_log.pop_front();
+  if (g_log_file) { fprintf(g_log_file, "%s\n", buf); fflush(g_log_file); }
+  OutputDebugStringA(buf);
+  OutputDebugStringA("\n");
+}
 static void set_status(const char* s) {
   std::lock_guard<std::mutex> g(g_update_status_mtx);
   strncpy(g_update_status, s, sizeof g_update_status - 1);
@@ -235,24 +271,28 @@ static DWORD find_pid_by_name(const wchar_t* name) {
   return 0;
 }
 static bool resolve_battle_model() {
-  if (!g_pid) return false;
+  if (!g_pid) { LOG("resolve: no pid"); return false; }
   g_base = NaGetBase(g_pid);
-  if (!g_base) return false;
-  uint8_t dos[64]; if (!NaRead(g_pid, g_base, sizeof dos, dos)) return false;
-  if (dos[0] != 'M' || dos[1] != 'Z') return false;
+  if (!g_base) { LOG("resolve: NaGetBase failed (driver not responding or pid invalid)"); return false; }
+  LOG("resolve: module base = 0x%llX", (unsigned long long)g_base);
+  uint8_t dos[64]; if (!NaRead(g_pid, g_base, sizeof dos, dos)) { LOG("resolve: NaRead DOS header FAILED"); return false; }
+  if (dos[0] != 'M' || dos[1] != 'Z') { LOG("resolve: bad DOS magic 0x%02X%02X", dos[0], dos[1]); return false; }
   uint32_t e_lfanew = *(uint32_t*)(dos + 0x3C);
-  uint8_t nt[0x108]; if (!NaRead(g_pid, g_base + e_lfanew, sizeof nt, nt)) return false;
+  uint8_t nt[0x108]; if (!NaRead(g_pid, g_base + e_lfanew, sizeof nt, nt)) { LOG("resolve: NaRead NT headers FAILED"); return false; }
   uint32_t SizeOfImage = *(uint32_t*)(nt + 4 + 20 + 56);
-  if (SizeOfImage < 0x1000 || SizeOfImage > 0x40000000) return false;
+  if (SizeOfImage < 0x1000 || SizeOfImage > 0x40000000) { LOG("resolve: bad SizeOfImage 0x%X", SizeOfImage); return false; }
+  LOG("resolve: SizeOfImage = 0x%X (%u MB)", SizeOfImage, SizeOfImage >> 20);
   constexpr size_t CHUNK = 16 * 1024 * 1024;
   std::vector<uint8_t> buf(CHUNK);
   for (auto& pat : sig::Game_TypeInfo) {
+    LOG("resolve: trying sig '%s'", pat.name);
     auto needle = parse_pattern(pat.pattern);
     for (uint64_t off = 0; off < SizeOfImage; off += CHUNK - 32) {
       size_t n = (SizeOfImage - off < CHUNK) ? (size_t)(SizeOfImage - off) : CHUNK;
-      if (!NaRead(g_pid, g_base + off, (UINT32)n, buf.data())) continue;
+      if (!NaRead(g_pid, g_base + off, (UINT32)n, buf.data())) { LOG("resolve: NaRead chunk @0x%llX fail", (unsigned long long)(g_base+off)); continue; }
       size_t hit = find_pattern(buf.data(), n, needle);
       if (hit == SIZE_MAX) continue;
+      LOG("resolve: sig '%s' HIT at RVA 0x%llX", pat.name, (unsigned long long)(off + hit));
       uint64_t sig_addr = g_base + off + hit;
       int32_t rel = *(int32_t*)(buf.data() + hit + pat.disp_off);
       uint64_t abs = sig_addr + pat.inst_len + (int64_t)rel;
@@ -268,10 +308,12 @@ static bool resolve_battle_model() {
         uint64_t pl = NaRead<uint64_t>(g_pid, be + off::BattleEntitiesModel::Player);
         if (pl < 0x10000 || pl > 0x7FFFFFFFFFFF) continue;
         g_battle_model = cand;
+        LOG("resolve: BattleModel FOUND at 0x%llX", (unsigned long long)cand);
         return true;
       }
     }
   }
+  LOG("resolve: NO sig matched — game build changed or offsets stale");
   return false;
 }
 
@@ -720,7 +762,7 @@ static void draw_gadget(HDC dc) {
 // Sidebar
 // ============================================================
 enum Page {
-  PG_WEAPONRY = 0, PG_VISUALS, PG_WORLD, PG_MISC, PG_CONFIG,
+  PG_WEAPONRY = 0, PG_VISUALS, PG_WORLD, PG_MISC, PG_CONFIG, PG_TELEMETRY,
   PG_COUNT
 };
 static int g_page = PG_WEAPONRY;
@@ -732,6 +774,7 @@ static const SideEntry SIDE[] = {
   { "World",         "Loot, vehicles, map",          PG_WORLD    },
   { "Miscellaneous", "Movement, world mods",         PG_MISC     },
   { "Configuration", "Keys, driver, loader",         PG_CONFIG   },
+  { "Telemetry",     "Live log, debug, diagnostics", PG_TELEMETRY},
 };
 static void draw_sidebar(HDC dc, int x, int y, int w, int h) {
   rr_fill(dc, x, y, w, h, 14, C_SIDEBAR);
@@ -996,6 +1039,61 @@ static void page_misc(HDC dc, int x, int y, int w, int h) {
   }
 }
 
+static void page_telemetry(HDC dc, int x, int y, int w, int h) {
+  int pad = 16;
+  draw_card(dc, x, y, w, h);
+  int ix = x + pad, iy = y + pad;
+  iy = wdg_card_header(dc, ix, iy, "LIVE LOG — TripleSW.log (next to exe)");
+  // "Export" / "Clear" buttons
+  int bw = 120, bh = 26;
+  int bx1 = x + w - pad - bw;
+  int bx2 = bx1 - bw - 10;
+  if (click_in(bx2, y + pad, bw, bh)) {
+    std::lock_guard<std::mutex> g(g_log_mtx);
+    g_log.clear();
+    LOG("telemetry: log cleared via UI");
+  }
+  rr_fill  (dc, bx2, y + pad, bw, bh, 8, C_CARD_HI);
+  rr_stroke(dc, bx2, y + pad, bw, bh, 8, C_BORDER, 1);
+  draw_text(dc, bx2 + 18, y + pad + 5, C_NEON, "Clear Log", g_f_body);
+  if (click_in(bx1, y + pad, bw, bh)) {
+    if (g_log_file) { fclose(g_log_file); g_log_file = nullptr; }
+    log_init();
+    LOG("telemetry: log file reopened");
+  }
+  rr_fill  (dc, bx1, y + pad, bw, bh, 8, C_CARD_HI);
+  rr_stroke(dc, bx1, y + pad, bw, bh, 8, C_BORDER, 1);
+  draw_text(dc, bx1 + 14, y + pad + 5, C_NEON, "Reopen File", g_f_body);
+
+  // log viewport
+  int vx = ix, vy = iy + 10;
+  int vw = w - pad * 2;
+  int vh = h - (vy - y) - pad;
+  rr_fill(dc, vx, vy, vw, vh, 10, RGB(10, 14, 22));
+  rr_stroke(dc, vx, vy, vw, vh, 10, C_BORDER_DIM, 1);
+
+  // render last N log lines that fit
+  int line_h = 15;
+  int visible = (vh - 16) / line_h;
+  if (visible < 5) visible = 5;
+
+  std::lock_guard<std::mutex> g(g_log_mtx);
+  int n = (int)g_log.size();
+  int start = n - visible; if (start < 0) start = 0;
+  int ly = vy + 8;
+  for (int i = start; i < n; ++i) {
+    const std::string& s = g_log[i];
+    COLORREF c = C_TEXT;
+    if (s.find("FAIL") != std::string::npos || s.find("ACCESS_DENIED") != std::string::npos) c = C_CRIM;
+    else if (s.find("WARN") != std::string::npos || s.find("stale") != std::string::npos) c = C_WARN;
+    else if (s.find("HIT") != std::string::npos || s.find("LIVE") != std::string::npos || s.find("FOUND") != std::string::npos || s.find("OK") != std::string::npos) c = C_CIVIL;
+    else if (s.find("resolve:") != std::string::npos || s.find("attach:") != std::string::npos) c = C_NEON;
+    draw_text(dc, vx + 10, ly, c, s.c_str(), g_f_sm);
+    ly += line_h;
+  }
+  if (n == 0) draw_text(dc, vx + 10, ly, C_TEXT_DIM, "(log is empty — perform an action)", g_f_sm);
+}
+
 static void page_config(HDC dc, int x, int y, int w, int h) {
   int gap = 14;
   int col = (w - gap) / 2;
@@ -1090,13 +1188,14 @@ static void draw_menu(HDC dc) {
   int ch = H - pad * 2;
 
   // content header
-  const char* titles[] = { "Weaponry", "Visuals", "World", "Miscellaneous", "Configuration" };
+  const char* titles[] = { "Weaponry", "Visuals", "World", "Miscellaneous", "Configuration", "Telemetry" };
   const char* subs[]   = {
     "Aim, targeting, weapon control",
     "ESP, radar, overlay distances",
     "Loot, vehicles, homesteads",
     "Movement, world mods, native flags",
     "Shortcuts, driver status, overlay",
+    "Live log, diagnostics, debug trail",
   };
   draw_text(dc, cx + 4, cy + 4,  C_TEXT, titles[g_page], g_f_title);
   draw_text(dc, cx + 4, cy + 38, C_TEXT_DIM, subs[g_page], g_f_sm);
@@ -1109,6 +1208,7 @@ static void draw_menu(HDC dc) {
     case PG_WORLD:    page_world   (dc, cx, by, cw, bh); break;
     case PG_MISC:     page_misc    (dc, cx, by, cw, bh); break;
     case PG_CONFIG:   page_config  (dc, cx, by, cw, bh); break;
+    case PG_TELEMETRY:page_telemetry(dc, cx, by, cw, bh); break;
   }
 
   // Rebind modal overlay
@@ -1290,12 +1390,14 @@ static bool overlay_init() {
   g_memBmp = CreateCompatibleBitmap(dc, g_w, g_h);
   SelectObject(g_memDC, g_memBmp);
   ReleaseDC(g_hwnd, dc);
-  g_f_brand = CreateFontA(28,0,0,0,FW_BOLD,  0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
-  g_f_title = CreateFontA(22,0,0,0,FW_SEMIBOLD,0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
-  g_f_sect  = CreateFontA(13,0,0,0,FW_BOLD,  0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
-  g_f_body  = CreateFontA(14,0,0,0,FW_NORMAL,0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
-  g_f_sm    = CreateFontA(12,0,0,0,FW_NORMAL,0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
-  g_f_key   = CreateFontA(13,0,0,0,FW_SEMIBOLD,0,0,0,ANSI_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI");
+  // ANTIALIASED_QUALITY plays nicer with colorkey layered windows than ClearType.
+  // Larger sizes + heavier weights also kill the pixel look.
+  g_f_brand = CreateFontA(30, 0, 0, 0, FW_BOLD,     0,0,0, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Segoe UI Variable Display");
+  g_f_title = CreateFontA(24, 0, 0, 0, FW_SEMIBOLD, 0,0,0, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Segoe UI Variable Display");
+  g_f_sect  = CreateFontA(14, 0, 0, 0, FW_BOLD,     0,0,0, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Segoe UI Variable Small");
+  g_f_body  = CreateFontA(16, 0, 0, 0, FW_NORMAL,   0,0,0, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Segoe UI Variable Text");
+  g_f_sm    = CreateFontA(13, 0, 0, 0, FW_NORMAL,   0,0,0, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Segoe UI Variable Small");
+  g_f_key   = CreateFontA(14, 0, 0, 0, FW_SEMIBOLD, 0,0,0, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Segoe UI Variable Text");
   g_view.w = g_w; g_view.h = g_h;
   return true;
 }
@@ -1504,18 +1606,37 @@ static void update_thread() {
 }
 
 static void attach_loop() {
+  LOG("attach: loop starting");
+  int tick = 0;
   while (g_run.load()) {
     if (g_attached.load()) { std::this_thread::sleep_for(std::chrono::seconds(5)); continue; }
-    if (!NaInit()) { std::this_thread::sleep_for(std::chrono::seconds(2)); continue; }
+    if (!NaInit()) {
+      if ((tick++ % 10) == 0) LOG("attach: NaInit FAIL — driver not loaded (HKLM\\SYSTEM\\NaCoreFilter missing)");
+      std::this_thread::sleep_for(std::chrono::seconds(2));
+      continue;
+    }
+    LOG("attach: NaInit OK — shared memory mapped");
     g_pid = find_pid_by_name(L"ROB RUN.exe");
-    if (!g_pid) { NaClose(); std::this_thread::sleep_for(std::chrono::seconds(2)); continue; }
-    if (!resolve_battle_model()) { NaClose(); std::this_thread::sleep_for(std::chrono::seconds(2)); continue; }
+    if (!g_pid) {
+      LOG("attach: 'ROB RUN.exe' NOT FOUND in process list — is the game running?");
+      NaClose(); std::this_thread::sleep_for(std::chrono::seconds(2)); continue;
+    }
+    LOG("attach: found ROB RUN.exe pid=%lu", g_pid);
+    if (!resolve_battle_model()) {
+      LOG("attach: resolve_battle_model FAIL — retry in 2s");
+      NaClose(); std::this_thread::sleep_for(std::chrono::seconds(2)); continue;
+    }
     g_attached = true;
+    LOG("attach: LIVE — BattleModel=0x%llX base=0x%llX", (unsigned long long)g_battle_model, (unsigned long long)g_base);
   }
+  LOG("attach: loop exit");
 }
 
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
-  if (!overlay_init()) return 1;
+  log_init();
+  LOG("boot: TripleSW v%d starting", kVersion);
+  if (!overlay_init()) { LOG("boot: overlay_init FAIL"); return 1; }
+  LOG("boot: overlay_init OK (%dx%d)", g_w, g_h);
   std::thread att(attach_loop);
   std::thread wk(worker);
   std::thread upd(update_thread);
@@ -1544,5 +1665,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   DeleteObject(g_f_brand); DeleteObject(g_f_title); DeleteObject(g_f_sect);
   DeleteObject(g_f_body);  DeleteObject(g_f_sm); DeleteObject(g_f_key);
   DestroyWindow(g_hwnd);
+  LOG("boot: TripleSW shutdown");
+  log_close();
   return 0;
 }
