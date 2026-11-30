@@ -20,6 +20,7 @@
 #include <mutex>
 #include <cstdarg>
 #include <deque>
+#include <algorithm>
 
 #include "sc_client.h"
 #include "offsets.h"
@@ -288,24 +289,50 @@ static bool find_module_by_name(DWORD pid, const wchar_t* name, uint64_t* out_ba
   CloseHandle(snap);
   return found;
 }
+struct ModInfo { uint64_t base; uint32_t size; std::wstring name; };
+// Walk PEB.Ldr via driver (bypasses EAC user-mode handle stripping)
+static std::vector<ModInfo> list_modules(DWORD pid) {
+  std::vector<ModInfo> out;
+  uint64_t peb = NaGetPeb(pid);
+  if (!peb) { LOG("list_modules: NaGetPeb failed"); return out; }
+  uint64_t ldr = NaRead<uint64_t>(pid, peb + 0x18);
+  if (!ldr) { LOG("list_modules: PEB.Ldr null"); return out; }
+  uint64_t head = ldr + 0x10;  // InLoadOrderModuleList
+  uint64_t cur = NaRead<uint64_t>(pid, head);
+  int guard = 0;
+  while (cur && cur != head && guard++ < 512) {
+    uint64_t dll_base = NaRead<uint64_t>(pid, cur + 0x30);
+    uint32_t dll_size = NaRead<uint32_t>(pid, cur + 0x40);
+    uint16_t name_len = NaRead<uint16_t>(pid, cur + 0x58);
+    uint64_t name_buf = NaRead<uint64_t>(pid, cur + 0x60);
+    if (dll_base && dll_size && name_buf && name_len > 0 && name_len < 512) {
+      std::vector<wchar_t> wname(name_len / 2 + 1, 0);
+      NaRead(pid, name_buf, name_len, wname.data());
+      out.push_back({dll_base, dll_size, std::wstring(wname.data())});
+    }
+    cur = NaRead<uint64_t>(pid, cur);  // Flink
+  }
+  return out;
+}
+static bool scan_module_for_battle(uint64_t base, uint32_t SizeOfImage);
 static bool resolve_battle_model() {
   if (!g_pid) { LOG("resolve: no pid"); return false; }
-  uint32_t SizeOfImage = 0;
-  if (find_module_by_name(g_pid, L"GameAssembly.dll", &g_base, &SizeOfImage)) {
-    LOG("resolve: GameAssembly.dll @ 0x%llX size=0x%X (%u MB)", (unsigned long long)g_base, SizeOfImage, SizeOfImage >> 20);
-  } else {
-    LOG("resolve: GameAssembly.dll not found, falling back to main exe");
-    g_base = NaGetBase(g_pid);
-    if (!g_base) { LOG("resolve: NaGetBase failed"); return false; }
-    LOG("resolve: module base = 0x%llX", (unsigned long long)g_base);
-    uint8_t dos[64]; if (!NaRead(g_pid, g_base, sizeof dos, dos)) { LOG("resolve: NaRead DOS failed"); return false; }
-    if (dos[0] != 'M' || dos[1] != 'Z') { LOG("resolve: bad DOS magic"); return false; }
-    uint32_t e_lfanew = *(uint32_t*)(dos + 0x3C);
-    uint8_t nt[0x108]; if (!NaRead(g_pid, g_base + e_lfanew, sizeof nt, nt)) { LOG("resolve: NaRead NT failed"); return false; }
-    SizeOfImage = *(uint32_t*)(nt + 4 + 20 + 56);
-    if (SizeOfImage < 0x1000 || SizeOfImage > 0x40000000) { LOG("resolve: bad SizeOfImage 0x%X", SizeOfImage); return false; }
-    LOG("resolve: SizeOfImage = 0x%X (%u MB)", SizeOfImage, SizeOfImage >> 20);
+  auto mods = list_modules(g_pid);
+  LOG("resolve: enumerated %zu modules", mods.size());
+  // Sort big-to-small, big modules (> 10 MB) first — game code is big
+  std::sort(mods.begin(), mods.end(), [](const ModInfo& a, const ModInfo& b){ return a.size > b.size; });
+  for (auto& m : mods) {
+    if (m.size < 0x100000) continue;  // skip modules < 1 MB
+    char nm[256]; WideCharToMultiByte(CP_UTF8, 0, m.name.c_str(), -1, nm, sizeof nm, 0, 0);
+    LOG("resolve: trying module '%s' @ 0x%llX size=0x%X (%u MB)", nm, (unsigned long long)m.base, m.size, m.size >> 20);
+    g_base = m.base;
+    if (scan_module_for_battle(m.base, m.size)) return true;
   }
+  LOG("resolve: no module matched");
+  return false;
+}
+static bool scan_module_for_battle(uint64_t g_base_local, uint32_t SizeOfImage) {
+  g_base = g_base_local;
   constexpr size_t CHUNK = 0x10000 - 0x100;  // 64KB minus overlap, driver limit
   std::vector<uint8_t> buf(CHUNK);
   for (auto& pat : sig::Game_TypeInfo) {
@@ -337,8 +364,7 @@ static bool resolve_battle_model() {
       }
     }
   }
-  LOG("resolve: NO sig matched — game build changed or offsets stale");
-  return false;
+  return false;  // this module didn't match, caller will try next
 }
 
 // ============================================================
