@@ -387,53 +387,69 @@ static inline bool looks_dll(uint64_t p) {
 static int g_snap_dbg_counter = 0;
 static uint32_t g_auto_list_off = 0;  // cached hit for BattleCharacters list offset in worldEntitiesModel
 
-// Find a struct at `obj` whose shape matches System.Collections.Generic.List<T>:
-//   [0x00] klass* (DLL ptr)
-//   [0x10] items ptr (heap)
-//   [0x18] int size (small)
-// Scans obj field offsets 0x10..0x400 at 8-byte alignment, returns offset or 0.
-static uint32_t find_list_field(uint64_t obj, int min_cnt = 1, int max_cnt = 128) {
-  for (uint32_t off = 0x10; off < 0x400; off += 8) {
-    uint64_t cand = NaRead<uint64_t>(g_pid, obj + off);
-    if (!looks_heap(cand)) continue;
-    uint64_t klass = NaRead<uint64_t>(g_pid, cand);
-    if (!looks_dll(klass)) continue;
-    uint64_t items = NaRead<uint64_t>(g_pid, cand + 0x10);
-    int32_t  cnt   = NaRead<int32_t >(g_pid, cand + 0x18);
-    if (cnt < min_cnt || cnt > max_cnt) continue;
-    if (!looks_heap(items)) continue;
-    // sanity: items[0] should be a heap pointer (Il2Cpp object)
-    uint64_t item0 = NaRead<uint64_t>(g_pid, items + 0x20);
-    if (!looks_heap(item0)) continue;
-    uint64_t k0 = NaRead<uint64_t>(g_pid, item0);
-    if (!looks_dll(k0)) continue;
-    LOG("auto: list@+0x%03X instance=0x%llX items=0x%llX cnt=%d", off, (unsigned long long)cand, (unsigned long long)items, cnt);
-    return off;
+// Check if an object looks like a Unity Character (has a Transform-like field: a pointer whose first floats form a world pos)
+static bool looks_character(uint64_t obj) {
+  for (uint32_t off = 0x10; off < 0x120; off += 8) {
+    uint64_t t = NaRead<uint64_t>(g_pid, obj + off);
+    if (!looks_heap(t)) continue;
+    // scan t for a vec3 that looks like world pos
+    for (uint32_t po = 0x10; po < 0xC0; po += 4) {
+      float x = NaRead<float>(g_pid, t + po);
+      float z = NaRead<float>(g_pid, t + po + 8);
+      if (fabsf(x) > 10.f && fabsf(x) < 5000.f && fabsf(z) > 10.f && fabsf(z) < 5000.f)
+        return true;
+    }
   }
-  return 0;
+  return false;
 }
 
+struct ListHit { uint64_t owner; uint32_t off; uint64_t list; uint64_t items; int32_t cnt; };
+
+// BFS scan from root, depth up to 3, looking for any List<T> whose items look like characters
+static bool find_character_list(uint64_t root, ListHit* out) {
+  std::vector<uint64_t> frontier{root}, next;
+  for (int depth = 0; depth < 3; ++depth) {
+    for (uint64_t obj : frontier) {
+      for (uint32_t off = 0x10; off < 0x400; off += 8) {
+        uint64_t cand = NaRead<uint64_t>(g_pid, obj + off);
+        if (!looks_heap(cand)) continue;
+        uint64_t klass = NaRead<uint64_t>(g_pid, cand);
+        if (!looks_dll(klass)) continue;
+        // test as List<T>
+        uint64_t items = NaRead<uint64_t>(g_pid, cand + 0x10);
+        int32_t  cnt   = NaRead<int32_t >(g_pid, cand + 0x18);
+        if (cnt >= 1 && cnt <= 128 && looks_heap(items)) {
+          uint64_t item0 = NaRead<uint64_t>(g_pid, items + 0x20);
+          if (looks_heap(item0) && looks_dll(NaRead<uint64_t>(g_pid, item0)) && looks_character(item0)) {
+            LOG("auto: CHAR LIST owner=0x%llX off=+0x%X list=0x%llX items=0x%llX cnt=%d", (unsigned long long)obj, off, (unsigned long long)cand, (unsigned long long)items, cnt);
+            *out = {obj, off, cand, items, cnt};
+            return true;
+          }
+        }
+        if (depth < 2) next.push_back(cand);  // descend further
+      }
+    }
+    frontier = std::move(next);
+    next.clear();
+  }
+  return false;
+}
+
+static ListHit g_hit{};
 static bool read_world_entities(uint64_t bm, std::vector<Entity>& out) {
   bool dbg = (++g_snap_dbg_counter % 60 == 1);
-  uint64_t be = NaRead<uint64_t>(g_pid, bm + off::BattleModel::BattleEntitiesModel);
-  if (dbg) LOG("snap: BattleEntitiesModel @ 0x%llX (off=0x%X)", (unsigned long long)be, (unsigned)off::BattleModel::BattleEntitiesModel);
-  if (!be) return false;
-  uint64_t we = NaRead<uint64_t>(g_pid, be + off::BattleEntitiesModel::worldEntitiesModel);
-  if (dbg) LOG("snap: worldEntitiesModel @ 0x%llX (off=0x%X)", (unsigned long long)we, (unsigned)off::BattleEntitiesModel::worldEntitiesModel);
-  if (!we) return false;
 
-  // Auto-discover BattleCharacters list offset (once, cached in g_auto_list_off)
-  if (!g_auto_list_off) {
-    g_auto_list_off = find_list_field(we);
-    if (!g_auto_list_off) {
-      if (dbg) LOG("snap: no plausible List<T> found in worldEntitiesModel");
+  // One-time BFS from BattleModel for the character list
+  if (!g_hit.list) {
+    if (!find_character_list(bm, &g_hit)) {
+      if (dbg) LOG("snap: BFS found no character list from BattleModel");
       return false;
     }
-    LOG("snap: using auto-discovered BattleCharacters offset 0x%X", g_auto_list_off);
   }
 
-  uint64_t list = NaRead<uint64_t>(g_pid, we + g_auto_list_off);
-  if (!looks_heap(list)) { g_auto_list_off = 0; return false; }
+  // Re-read the list (it may move between frames if holder pointer changed)
+  uint64_t list = NaRead<uint64_t>(g_pid, g_hit.owner + g_hit.off);
+  if (!looks_heap(list)) { g_hit = {}; return false; }
   uint64_t arr = NaRead<uint64_t>(g_pid, list + 0x10);
   int32_t  cnt = NaRead<int32_t >(g_pid, list + 0x18);
   if (dbg) LOG("snap: list=0x%llX arr=0x%llX cnt=%d", (unsigned long long)list, (unsigned long long)arr, cnt);
