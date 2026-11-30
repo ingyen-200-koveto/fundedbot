@@ -376,15 +376,21 @@ struct View   { V3 pos; float yaw, pitch, fov; int w=1920, h=1080; };
 static std::vector<Entity> g_ents;
 static View g_view;
 
+static int g_snap_dbg_counter = 0;
 static bool read_world_entities(uint64_t bm, std::vector<Entity>& out) {
+  bool dbg = (++g_snap_dbg_counter % 60 == 1);
   uint64_t be = NaRead<uint64_t>(g_pid, bm + off::BattleModel::BattleEntitiesModel);
+  if (dbg) LOG("snap: BattleEntitiesModel @ 0x%llX (off=0x%X)", (unsigned long long)be, (unsigned)off::BattleModel::BattleEntitiesModel);
   if (!be) return false;
   uint64_t we = NaRead<uint64_t>(g_pid, be + off::BattleEntitiesModel::worldEntitiesModel);
+  if (dbg) LOG("snap: worldEntitiesModel @ 0x%llX (off=0x%X)", (unsigned long long)we, (unsigned)off::BattleEntitiesModel::worldEntitiesModel);
   if (!we) return false;
   uint64_t list = NaRead<uint64_t>(g_pid, we + off::WorldEntitiesModel::BattleCharacters);
+  if (dbg) LOG("snap: BattleCharacters list @ 0x%llX (off=0x%X)", (unsigned long long)list, (unsigned)off::WorldEntitiesModel::BattleCharacters);
   if (!list) return false;
   uint64_t arr = NaRead<uint64_t>(g_pid, list + 0x10);
   int32_t  cnt = NaRead<int32_t >(g_pid, list + 0x18);
+  if (dbg) LOG("snap: arr=0x%llX cnt=%d", (unsigned long long)arr, cnt);
   if (cnt <= 0 || cnt > 256) return false;
   out.clear(); out.reserve((size_t)cnt);
   for (int i = 0; i < cnt; ++i) {
@@ -500,9 +506,12 @@ static void worker() {
   while (g_run.load()) {
     if (!g_attached) { std::this_thread::sleep_for(500ms); continue; }
     auto t0 = std::chrono::steady_clock::now();
-    read_view(g_battle_model, g_view);
+    bool vok = read_view(g_battle_model, g_view);
     std::vector<Entity> ents;
-    if (read_world_entities(g_battle_model, ents)) g_ents = std::move(ents);
+    bool rok = read_world_entities(g_battle_model, ents);
+    if (rok) g_ents = std::move(ents);
+    if (g_snap_dbg_counter % 60 == 1) LOG("snap: view=%d read=%d ents=%zu view.pos=(%.1f,%.1f,%.1f) yaw=%.1f pitch=%.1f",
+        vok, rok, g_ents.size(), g_view.pos.x, g_view.pos.y, g_view.pos.z, g_view.yaw, g_view.pitch);
     do_aim();
     flip_native_cheats();
     auto t1 = std::chrono::steady_clock::now();
