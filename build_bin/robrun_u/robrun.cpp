@@ -270,24 +270,48 @@ static DWORD find_pid_by_name(const wchar_t* name) {
   }
   return 0;
 }
+static bool find_module_by_name(DWORD pid, const wchar_t* name, uint64_t* out_base, uint32_t* out_size) {
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+  if (snap == INVALID_HANDLE_VALUE) { LOG("find_module: snapshot failed GLE=%lu", GetLastError()); return false; }
+  MODULEENTRY32W me = { sizeof(me) };
+  bool found = false;
+  if (Module32FirstW(snap, &me)) {
+    do {
+      if (_wcsicmp(me.szModule, name) == 0) {
+        *out_base = (uint64_t)me.modBaseAddr;
+        *out_size = (uint32_t)me.modBaseSize;
+        found = true;
+        break;
+      }
+    } while (Module32NextW(snap, &me));
+  }
+  CloseHandle(snap);
+  return found;
+}
 static bool resolve_battle_model() {
   if (!g_pid) { LOG("resolve: no pid"); return false; }
-  g_base = NaGetBase(g_pid);
-  if (!g_base) { LOG("resolve: NaGetBase failed (driver not responding or pid invalid)"); return false; }
-  LOG("resolve: module base = 0x%llX", (unsigned long long)g_base);
-  uint8_t dos[64]; if (!NaRead(g_pid, g_base, sizeof dos, dos)) { LOG("resolve: NaRead DOS header FAILED"); return false; }
-  if (dos[0] != 'M' || dos[1] != 'Z') { LOG("resolve: bad DOS magic 0x%02X%02X", dos[0], dos[1]); return false; }
-  uint32_t e_lfanew = *(uint32_t*)(dos + 0x3C);
-  uint8_t nt[0x108]; if (!NaRead(g_pid, g_base + e_lfanew, sizeof nt, nt)) { LOG("resolve: NaRead NT headers FAILED"); return false; }
-  uint32_t SizeOfImage = *(uint32_t*)(nt + 4 + 20 + 56);
-  if (SizeOfImage < 0x1000 || SizeOfImage > 0x40000000) { LOG("resolve: bad SizeOfImage 0x%X", SizeOfImage); return false; }
-  LOG("resolve: SizeOfImage = 0x%X (%u MB)", SizeOfImage, SizeOfImage >> 20);
-  constexpr size_t CHUNK = 16 * 1024 * 1024;
+  uint32_t SizeOfImage = 0;
+  if (find_module_by_name(g_pid, L"GameAssembly.dll", &g_base, &SizeOfImage)) {
+    LOG("resolve: GameAssembly.dll @ 0x%llX size=0x%X (%u MB)", (unsigned long long)g_base, SizeOfImage, SizeOfImage >> 20);
+  } else {
+    LOG("resolve: GameAssembly.dll not found, falling back to main exe");
+    g_base = NaGetBase(g_pid);
+    if (!g_base) { LOG("resolve: NaGetBase failed"); return false; }
+    LOG("resolve: module base = 0x%llX", (unsigned long long)g_base);
+    uint8_t dos[64]; if (!NaRead(g_pid, g_base, sizeof dos, dos)) { LOG("resolve: NaRead DOS failed"); return false; }
+    if (dos[0] != 'M' || dos[1] != 'Z') { LOG("resolve: bad DOS magic"); return false; }
+    uint32_t e_lfanew = *(uint32_t*)(dos + 0x3C);
+    uint8_t nt[0x108]; if (!NaRead(g_pid, g_base + e_lfanew, sizeof nt, nt)) { LOG("resolve: NaRead NT failed"); return false; }
+    SizeOfImage = *(uint32_t*)(nt + 4 + 20 + 56);
+    if (SizeOfImage < 0x1000 || SizeOfImage > 0x40000000) { LOG("resolve: bad SizeOfImage 0x%X", SizeOfImage); return false; }
+    LOG("resolve: SizeOfImage = 0x%X (%u MB)", SizeOfImage, SizeOfImage >> 20);
+  }
+  constexpr size_t CHUNK = 0x10000 - 0x100;  // 64KB minus overlap, driver limit
   std::vector<uint8_t> buf(CHUNK);
   for (auto& pat : sig::Game_TypeInfo) {
     LOG("resolve: trying sig '%s'", pat.name);
     auto needle = parse_pattern(pat.pattern);
-    for (uint64_t off = 0; off < SizeOfImage; off += CHUNK - 32) {
+    for (uint64_t off = 0; off < SizeOfImage; off += CHUNK - 0x100) {
       size_t n = (SizeOfImage - off < CHUNK) ? (size_t)(SizeOfImage - off) : CHUNK;
       if (!NaRead(g_pid, g_base + off, (UINT32)n, buf.data())) { LOG("resolve: NaRead chunk @0x%llX fail", (unsigned long long)(g_base+off)); continue; }
       size_t hit = find_pattern(buf.data(), n, needle);
