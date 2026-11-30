@@ -376,7 +376,43 @@ struct View   { V3 pos; float yaw, pitch, fov; int w=1920, h=1080; };
 static std::vector<Entity> g_ents;
 static View g_view;
 
+// is a heap pointer (Unity managed heap on Windows x64, roughly in 0x1XXX... - 0x7FFF... range)
+static inline bool looks_heap(uint64_t p) {
+  return p >= 0x10000 && p <= 0x7FFFFFFFFFFFULL && (p & 7) == 0;
+}
+static inline bool looks_dll(uint64_t p) {
+  return p >= 0x7FF000000000ULL && p <= 0x7FFFFFFFFFFFULL && (p & 7) == 0;
+}
+
 static int g_snap_dbg_counter = 0;
+static uint32_t g_auto_list_off = 0;  // cached hit for BattleCharacters list offset in worldEntitiesModel
+
+// Find a struct at `obj` whose shape matches System.Collections.Generic.List<T>:
+//   [0x00] klass* (DLL ptr)
+//   [0x10] items ptr (heap)
+//   [0x18] int size (small)
+// Scans obj field offsets 0x10..0x400 at 8-byte alignment, returns offset or 0.
+static uint32_t find_list_field(uint64_t obj, int min_cnt = 1, int max_cnt = 128) {
+  for (uint32_t off = 0x10; off < 0x400; off += 8) {
+    uint64_t cand = NaRead<uint64_t>(g_pid, obj + off);
+    if (!looks_heap(cand)) continue;
+    uint64_t klass = NaRead<uint64_t>(g_pid, cand);
+    if (!looks_dll(klass)) continue;
+    uint64_t items = NaRead<uint64_t>(g_pid, cand + 0x10);
+    int32_t  cnt   = NaRead<int32_t >(g_pid, cand + 0x18);
+    if (cnt < min_cnt || cnt > max_cnt) continue;
+    if (!looks_heap(items)) continue;
+    // sanity: items[0] should be a heap pointer (Il2Cpp object)
+    uint64_t item0 = NaRead<uint64_t>(g_pid, items + 0x20);
+    if (!looks_heap(item0)) continue;
+    uint64_t k0 = NaRead<uint64_t>(g_pid, item0);
+    if (!looks_dll(k0)) continue;
+    LOG("auto: list@+0x%03X instance=0x%llX items=0x%llX cnt=%d", off, (unsigned long long)cand, (unsigned long long)items, cnt);
+    return off;
+  }
+  return 0;
+}
+
 static bool read_world_entities(uint64_t bm, std::vector<Entity>& out) {
   bool dbg = (++g_snap_dbg_counter % 60 == 1);
   uint64_t be = NaRead<uint64_t>(g_pid, bm + off::BattleModel::BattleEntitiesModel);
@@ -385,12 +421,22 @@ static bool read_world_entities(uint64_t bm, std::vector<Entity>& out) {
   uint64_t we = NaRead<uint64_t>(g_pid, be + off::BattleEntitiesModel::worldEntitiesModel);
   if (dbg) LOG("snap: worldEntitiesModel @ 0x%llX (off=0x%X)", (unsigned long long)we, (unsigned)off::BattleEntitiesModel::worldEntitiesModel);
   if (!we) return false;
-  uint64_t list = NaRead<uint64_t>(g_pid, we + off::WorldEntitiesModel::BattleCharacters);
-  if (dbg) LOG("snap: BattleCharacters list @ 0x%llX (off=0x%X)", (unsigned long long)list, (unsigned)off::WorldEntitiesModel::BattleCharacters);
-  if (!list) return false;
+
+  // Auto-discover BattleCharacters list offset (once, cached in g_auto_list_off)
+  if (!g_auto_list_off) {
+    g_auto_list_off = find_list_field(we);
+    if (!g_auto_list_off) {
+      if (dbg) LOG("snap: no plausible List<T> found in worldEntitiesModel");
+      return false;
+    }
+    LOG("snap: using auto-discovered BattleCharacters offset 0x%X", g_auto_list_off);
+  }
+
+  uint64_t list = NaRead<uint64_t>(g_pid, we + g_auto_list_off);
+  if (!looks_heap(list)) { g_auto_list_off = 0; return false; }
   uint64_t arr = NaRead<uint64_t>(g_pid, list + 0x10);
   int32_t  cnt = NaRead<int32_t >(g_pid, list + 0x18);
-  if (dbg) LOG("snap: arr=0x%llX cnt=%d", (unsigned long long)arr, cnt);
+  if (dbg) LOG("snap: list=0x%llX arr=0x%llX cnt=%d", (unsigned long long)list, (unsigned long long)arr, cnt);
   if (cnt <= 0 || cnt > 256) return false;
   out.clear(); out.reserve((size_t)cnt);
   for (int i = 0; i < cnt; ++i) {
@@ -423,9 +469,40 @@ static bool read_world_entities(uint64_t bm, std::vector<Entity>& out) {
   }
   return true;
 }
+static uint32_t g_auto_cam_off = 0;
 static bool read_view(uint64_t bm, View& v) {
-  uint64_t cam = NaRead<uint64_t>(g_pid, bm + off::BattleModel::BattleCameraModel);
-  if (!cam) return false;
+  // Auto-discover a camera-shaped field in BattleModel (one-time, cached)
+  if (!g_auto_cam_off) {
+    for (uint32_t off = 0x10; off < 0x400; off += 8) {
+      uint64_t cand = NaRead<uint64_t>(g_pid, bm + off);
+      if (!looks_heap(cand)) continue;
+      uint64_t klass = NaRead<uint64_t>(g_pid, cand);
+      if (!looks_dll(klass)) continue;
+      // scan the candidate object for a vec3 float that looks like a world position
+      for (uint32_t off2 = 0x10; off2 < 0x200; off2 += 4) {
+        float x = NaRead<float>(g_pid, cand + off2 + 0);
+        float y = NaRead<float>(g_pid, cand + off2 + 4);
+        float z = NaRead<float>(g_pid, cand + off2 + 8);
+        if (fabsf(x) < 10.f || fabsf(x) > 5000.f) continue;
+        if (fabsf(z) < 10.f || fabsf(z) > 5000.f) continue;
+        if (fabsf(y) > 500.f) continue;
+        // check that nearby there's a rotation (ox,oy in -180..180)
+        for (uint32_t ro = off2 + 12; ro < off2 + 0x40; ro += 4) {
+          float oy2 = NaRead<float>(g_pid, cand + ro + 4);
+          if (oy2 < -720.f || oy2 > 720.f) continue;
+          LOG("auto: camera? @+0x%03X obj=0x%llX pos_off=+0x%X rot_off=+0x%X pos=(%.1f,%.1f,%.1f) yaw=%.1f",
+              off, (unsigned long long)cand, off2, ro, x, y, z, oy2);
+          g_auto_cam_off = off;
+          goto found;
+        }
+      }
+    }
+    return false;
+    found:;
+  }
+
+  uint64_t cam = NaRead<uint64_t>(g_pid, bm + g_auto_cam_off);
+  if (!looks_heap(cam)) { g_auto_cam_off = 0; return false; }
   v.pos.x = NaRead<float>(g_pid, cam + off::BattleCameraModel::Position + 0);
   v.pos.y = NaRead<float>(g_pid, cam + off::BattleCameraModel::Position + 4);
   v.pos.z = NaRead<float>(g_pid, cam + off::BattleCameraModel::Position + 8);
