@@ -157,7 +157,7 @@ static UINT64  g_battle_model = 0;
 // ============================================================
 // Auto-update
 // ============================================================
-static const int kVersion = 7;
+static const int kVersion = 12;
 // Default pointer to version descriptor.
 // File format at this URL (plain text, mutable):
 //   <version_integer>
