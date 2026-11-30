@@ -157,7 +157,7 @@ static UINT64  g_battle_model = 0;
 // ============================================================
 // Auto-update
 // ============================================================
-static const int kVersion = 12;
+static const int kVersion = 13;
 // Default pointer to version descriptor.
 // File format at this URL (plain text, mutable):
 //   <version_integer>
@@ -387,16 +387,15 @@ static inline bool looks_dll(uint64_t p) {
 static int g_snap_dbg_counter = 0;
 static uint32_t g_auto_list_off = 0;  // cached hit for BattleCharacters list offset in worldEntitiesModel
 
-// Check if an object looks like a Unity Character (has a Transform-like field: a pointer whose first floats form a world pos)
+// Quick character-shape check (reduced reads)
 static bool looks_character(uint64_t obj) {
-  for (uint32_t off = 0x10; off < 0x120; off += 8) {
+  for (uint32_t off = 0x10; off < 0x80; off += 8) {
     uint64_t t = NaRead<uint64_t>(g_pid, obj + off);
     if (!looks_heap(t)) continue;
-    // scan t for a vec3 that looks like world pos
-    for (uint32_t po = 0x10; po < 0xC0; po += 4) {
+    for (uint32_t po = 0x10; po < 0x60; po += 4) {
       float x = NaRead<float>(g_pid, t + po);
       float z = NaRead<float>(g_pid, t + po + 8);
-      if (fabsf(x) > 10.f && fabsf(x) < 5000.f && fabsf(z) > 10.f && fabsf(z) < 5000.f)
+      if (fabsf(x) > 5.f && fabsf(x) < 5000.f && fabsf(z) > 5.f && fabsf(z) < 5000.f)
         return true;
     }
   }
@@ -405,33 +404,44 @@ static bool looks_character(uint64_t obj) {
 
 struct ListHit { uint64_t owner; uint32_t off; uint64_t list; uint64_t items; int32_t cnt; };
 
-// BFS scan from root, depth up to 3, looking for any List<T> whose items look like characters
-static bool find_character_list(uint64_t root, ListHit* out) {
-  std::vector<uint64_t> frontier{root}, next;
-  for (int depth = 0; depth < 3; ++depth) {
-    for (uint64_t obj : frontier) {
-      for (uint32_t off = 0x10; off < 0x400; off += 8) {
-        uint64_t cand = NaRead<uint64_t>(g_pid, obj + off);
-        if (!looks_heap(cand)) continue;
-        uint64_t klass = NaRead<uint64_t>(g_pid, cand);
-        if (!looks_dll(klass)) continue;
-        // test as List<T>
-        uint64_t items = NaRead<uint64_t>(g_pid, cand + 0x10);
-        int32_t  cnt   = NaRead<int32_t >(g_pid, cand + 0x18);
-        if (cnt >= 1 && cnt <= 128 && looks_heap(items)) {
-          uint64_t item0 = NaRead<uint64_t>(g_pid, items + 0x20);
-          if (looks_heap(item0) && looks_dll(NaRead<uint64_t>(g_pid, item0)) && looks_character(item0)) {
-            LOG("auto: CHAR LIST owner=0x%llX off=+0x%X list=0x%llX items=0x%llX cnt=%d", (unsigned long long)obj, off, (unsigned long long)cand, (unsigned long long)items, cnt);
-            *out = {obj, off, cand, items, cnt};
-            return true;
-          }
-        }
-        if (depth < 2) next.push_back(cand);  // descend further
-      }
-    }
-    frontier = std::move(next);
-    next.clear();
+// Shallow scan of one object: check each pointer field for a List<char>
+static bool scan_object_for_char_list(uint64_t obj, ListHit* out, int* reads) {
+  for (uint32_t off = 0x10; off < 0x200; off += 8) {
+    if (*reads > 2000) return false;
+    uint64_t cand = NaRead<uint64_t>(g_pid, obj + off); (*reads)++;
+    if (!looks_heap(cand)) continue;
+    uint64_t klass = NaRead<uint64_t>(g_pid, cand); (*reads)++;
+    if (!looks_dll(klass)) continue;
+    uint64_t items = NaRead<uint64_t>(g_pid, cand + 0x10); (*reads)++;
+    int32_t  cnt   = NaRead<int32_t >(g_pid, cand + 0x18); (*reads)++;
+    if (cnt < 1 || cnt > 128) continue;
+    if (!looks_heap(items)) continue;
+    uint64_t item0 = NaRead<uint64_t>(g_pid, items + 0x20); (*reads)++;
+    if (!looks_heap(item0)) continue;
+    uint64_t k0 = NaRead<uint64_t>(g_pid, item0); (*reads)++;
+    if (!looks_dll(k0)) continue;
+    if (!looks_character(item0)) continue;
+    *out = {obj, off, cand, items, cnt};
+    return true;
   }
+  return false;
+}
+
+// Try 3 known paths from BattleModel; each is a shallow scan, bounded reads
+static bool find_character_list(uint64_t bm, ListHit* out) {
+  int reads = 0;
+  LOG("auto: scanning BattleModel directly");
+  if (scan_object_for_char_list(bm, out, &reads)) { LOG("auto: hit at BattleModel (%d reads)", reads); return true; }
+
+  LOG("auto: scanning BattleModel's direct children");
+  for (uint32_t off = 0x10; off < 0x400 && reads < 10000; off += 8) {
+    uint64_t child = NaRead<uint64_t>(g_pid, bm + off); reads++;
+    if (!looks_heap(child)) continue;
+    uint64_t klass = NaRead<uint64_t>(g_pid, child); reads++;
+    if (!looks_dll(klass)) continue;
+    if (scan_object_for_char_list(child, out, &reads)) { LOG("auto: hit via BattleModel+0x%X (%d reads)", off, reads); return true; }
+  }
+  LOG("auto: no char list found (%d reads total)", reads);
   return false;
 }
 
